@@ -187,3 +187,30 @@ test('validation catches common mistakes', () => {
   assert.ok(C.validateVoucher({ vtype: 'receipt', vdate: '2026-12-05', ledger_id: 'c1', amount: 100, mode: 'credit' }, d).length);
   assert.deepEqual(C.validateVoucher({ vtype: 'wastage', vdate: '2026-12-05', lines: [{ item_id: 'seb', qty: 1, unit: 'peti', rate: 0 }] }, d), []);
 });
+
+test('sales by day fills every day and counts receipts', () => {
+  const d = sample();
+  const rows = C.salesByDay(d, '2026-12-04', '2026-12-06');
+  assert.deepEqual(rows.map((r) => r.date), ['2026-12-04', '2026-12-05', '2026-12-06']);
+  assert.equal(rows[0].sales, 0);
+  assert.equal(rows[1].sales, 9500);
+  assert.equal(rows[1].received, 1700);
+  assert.equal(rows[2].received, 5000);
+});
+
+test('fruit-wise sales, recent parties, frequent items, timeline', () => {
+  const d = sample();
+  const f = C.fruitSales(d, '2026-12-01', '2026-12-31');
+  assert.equal(f[0].item.id, 'seb');
+  assert.equal(f[0].amount, 5100 + 6600 + 1700);
+  assert.deepEqual(f[0].qty, { peti: 8 });
+  const rp = C.recentParties(d, ['sales', 'receipt']);
+  assert.deepEqual(rp.map((l) => l.id), ['c1', 'c2']);
+  const fi = C.frequentItems(d, 'sales', '2026-12-11');
+  assert.equal(fi[0].id, 'seb');
+  const tl = C.partyTimeline(d, 'c1');
+  assert.equal(tl.days[0].date, '2026-12-06');
+  assert.equal(tl.days[0].balance, 13700);
+  assert.equal(tl.points.length, 3);
+  assert.equal(tl.points[1].balance, 18800);
+});

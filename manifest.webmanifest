@@ -1,13 +1,13 @@
 {
-  "name": "N.S. Fruits Hisaab",
-  "short_name": "NS Hisaab",
+  "name": "N.S. Fruits",
+  "short_name": "N.S. Fruits",
   "description": "Udhaar ledger, sales, purchases, crate/kg stock, reports and memo bills for N.S. Fruits",
   "start_url": "./index.html#/home",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#1a2e1a",
-  "theme_color": "#20505e",
+  "theme_color": "#14261a",
   "lang": "en-IN",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
@@ -15,7 +15,7 @@
     { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "New Sales", "url": "./index.html#/voucher/sales", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Udhaar list", "url": "./index.html#/outstanding", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "New Sales", "url": "./index.html#/sale", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Udhaar list", "url": "./index.html#/udhaar", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

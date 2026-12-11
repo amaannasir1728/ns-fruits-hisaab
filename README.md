@@ -1,4 +1,4 @@
-# N.S. Fruits Hisaab
+# N.S. Fruits
 
 A Tally-style accounting app for **N.S. Fruits** (Nagpada, Mumbai), built for phones.
 It replaces the paper **udhaar register** and **daily sale register**, keeps crate / kg stock,

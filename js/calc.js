@@ -533,3 +533,85 @@ export function validateVoucher(v, data) {
   }
   return errs;
 }
+
+// ---------- dashboard & quick-entry helpers ----------
+
+/** Sales and money received per day, oldest first, one row for every day in the range. */
+export function salesByDay(data, from, to) {
+  const map = new Map();
+  for (let d = from; d <= to; d = addDays(d, 1)) map.set(d, { date: d, sales: 0, received: 0, count: 0 });
+  for (const v of data.vouchers) {
+    const row = map.get(v.vdate);
+    if (!row) continue;
+    if (v.vtype === 'sales') { row.sales += Number(v.amount) || 0; row.received += Number(v.settled) || 0; row.count++; }
+    if (v.vtype === 'receipt') row.received += Number(v.amount) || 0;
+  }
+  return [...map.values()].map((r) => ({ ...r, sales: r2(r.sales), received: r2(r.received) }));
+}
+
+/** Fruit-wise sales in a period, biggest first: [{item, amount, qty: {unit: qty}}]. */
+export function fruitSales(data, from, to) {
+  const items = indexById(data.items);
+  const map = new Map();
+  for (const v of data.vouchers) {
+    if (v.vtype !== 'sales' || v.vdate < from || v.vdate > to) continue;
+    for (const l of v.lines || []) {
+      const rec = map.get(l.item_id) || { item: items.get(l.item_id), amount: 0, qty: {} };
+      rec.amount += r2(Number(l.qty) * Number(l.rate));
+      rec.qty[l.unit] = Math.round(((rec.qty[l.unit] || 0) + Number(l.qty)) * 1000) / 1000;
+      map.set(l.item_id, rec);
+    }
+  }
+  return [...map.values()].filter((r) => r.item).map((r) => ({ ...r, amount: r2(r.amount) })).sort((a, b) => b.amount - a.amount);
+}
+
+/** Parties most recently used in vouchers of the given types (newest first, unique). */
+export function recentParties(data, vtypes = ['sales', 'receipt'], limit = 8) {
+  const seen = new Set();
+  const out = [];
+  const byId = indexById(data.ledgers);
+  const sorted = sortVouchers(data.vouchers).reverse();
+  for (const v of sorted) {
+    if (!vtypes.includes(v.vtype) || !v.ledger_id || seen.has(v.ledger_id)) continue;
+    const l = byId.get(v.ledger_id);
+    if (!l || l.is_active === false) continue;
+    seen.add(v.ledger_id);
+    out.push(l);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Items ordered by how often they were used in the last 60 days of this voucher type, then by name. */
+export function frequentItems(data, vtype = 'sales', today = isoDate()) {
+  const since = addDays(today, -60);
+  const count = new Map();
+  for (const v of data.vouchers) {
+    if (v.vtype !== vtype || v.vdate < since) continue;
+    for (const l of v.lines || []) count.set(l.item_id, (count.get(l.item_id) || 0) + 1);
+  }
+  return data.items
+    .filter((i) => i.is_active !== false)
+    .sort((a, b) => (count.get(b.id) || 0) - (count.get(a.id) || 0) || a.name.localeCompare(b.name, 'hi'));
+}
+
+/** A party's history grouped by date (newest first), with the balance after each day. */
+export function partyTimeline(data, ledgerId) {
+  const ledger = indexById(data.ledgers).get(ledgerId);
+  if (!ledger) return { days: [], points: [] };
+  const s = ledgerSign(ledger);
+  let bal = ledgerOpening(ledger);
+  const byDate = new Map();
+  for (const v of sortVouchers(data.vouchers)) {
+    if (v.ledger_id !== ledgerId) continue;
+    const e = entryOf(v);
+    bal = r2(bal + s * (e.dr - e.cr));
+    const day = byDate.get(v.vdate) || { date: v.vdate, vouchers: [], balance: 0 };
+    day.vouchers.push(v);
+    day.balance = bal;
+    byDate.set(v.vdate, day);
+  }
+  const days = [...byDate.values()];
+  const points = days.map((d) => ({ date: d.date, balance: d.balance }));
+  return { days: days.reverse(), points, opening: ledgerOpening(ledger) };
+}
