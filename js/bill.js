@@ -6,7 +6,7 @@
 //  DATE column; one combined amount per date with a "}" brace;
 //  पिछला बाकी, Total, जमा, (छूट), बाकी. Memo No. is always left blank.
 // =====================================================================
-import { inr, billDate } from './calc.js';
+import { inr, billDate, billSummaryRows } from './calc.js';
 import { personHindi } from './hindi.js';
 
 const GREEN = '#1a2e1a';
@@ -63,8 +63,9 @@ function brace(ctx, x, y1, y2, w = 22) {
  * Draw the memo bill.
  * @param {HTMLCanvasElement} canvas
  * @param {object} m result of calc.memoBill()
+ * @param {object} opts { showJama: false → the bill ends at Total, without जमा / बाकी }
  */
-export async function drawMemoBill(canvas, m) {
+export async function drawMemoBill(canvas, m, { showJama = true } = {}) {
   const [, img] = await prepareBillAssets();
   const W = 1220;
   const BAND = 370;
@@ -87,12 +88,7 @@ export async function drawMemoBill(canvas, m) {
     y += GROUP_GAP;
   }
   if (!m.groups.length) { rows.push({ kind: 'note', text: 'No goods in this period', y: y + 62 }); y += LINE_H + GROUP_GAP; }
-  const summary = [];
-  if (Math.abs(m.previous) >= 0.01) summary.push({ label: 'पिछला बाकी', amount: m.previous });
-  summary.push({ label: 'Total', amount: m.total, ruleAbove: true });
-  if (m.jama > 0) summary.push({ label: 'जमा', amount: m.jama });
-  if (m.chhoot > 0) summary.push({ label: 'छूट', amount: m.chhoot });
-  summary.push({ label: 'बाकी', amount: m.baki, ruleAbove: m.jama > 0 || m.chhoot > 0, double: true, strong: true });
+  const summary = billSummaryRows(m, { showJama });
   const summaryTop = y;
   summary.forEach((s) => { s.y = y + 78; y += ROW_H; });
   const tableBottom = y + 30;

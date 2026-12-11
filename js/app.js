@@ -541,10 +541,9 @@ const ROUTES = {
 };
 
 async function onHashChange() {
-  if (S.ignoreHash) { S.ignoreHash = false; return; }
   if (S.dirty) {
     const ok = await confirmBox('Discard entry?', 'This entry is not saved yet. Leave without saving?', 'Discard', true);
-    if (!ok) { S.ignoreHash = true; history.replaceState(null, '', S.prevHash); return; }
+    if (!ok) { history.replaceState(null, '', S.prevHash); return; }
   }
   route();
 }
@@ -632,7 +631,8 @@ function bindPeriod(onChange) {
   }));
 }
 const withQuery = (path, q) => path + '?' + new URLSearchParams(Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== ''))).toString();
-const replaceQuery = (path, q) => { S.ignoreHash = true; history.replaceState(null, '', '#' + withQuery(path, q)); S.prevHash = location.hash; };
+// replaceState never fires 'hashchange', so no flag is needed here.
+const replaceQuery = (path, q) => { history.replaceState(null, '', '#' + withQuery(path, q)); S.prevHash = location.hash; };
 
 // ---------------------------------------------------------------------
 // HOME — dashboard
@@ -1929,13 +1929,15 @@ function renderBill(parts, q) {
   const id = parts[1];
   const ledger = S.ledgersById.get(id);
   if (!ledger) { setTitle('Memo Bill'); $('#main').innerHTML = '<div class="card">Customer not found.</div>'; return; }
-  setTitle(`Memo Bill: ${ledger.name}`);
+  setTitle('Memo bill', ledger.name);
   const t = today();
   const bal = C.allBalances(S.data).get(id);
   const sinceLast = bal?.lastReceipt ? C.addDays(bal.lastReceipt, 1) : null;
   const from = q.from || (sinceLast && sinceLast <= t ? sinceLast : t.slice(0, 8) + '01');
   const to = q.to || t;
   const m = C.memoBill(S.data, id, from, to, t);
+  const hasJama = m.jama > 0 || m.chhoot > 0;
+  const showJama = hasJama && q.jama !== '0';
   $('#main').innerHTML = `
     <div class="card form bill-opts">
       <div class="period"><label>Goods from <input type="date" id="pFrom" value="${from}"></label><label>To <input type="date" id="pTo" value="${to}"></label>
@@ -1945,18 +1947,24 @@ function renderBill(parts, q) {
         <button class="chip" data-b="month">This month</button>
         <button class="chip" data-b="week">7 days</button>
       </div></div>
-      <div class="bill-sum"><span>पिछला बाकी <b>${C.inr(m.previous)}</b></span><span>Goods <b>${C.inr(m.goods)}</b></span><span>जमा <b>${C.inr(m.jama)}</b></span>${m.chhoot ? `<span>छूट <b>${C.inr(m.chhoot)}</b></span>` : ''}<span>बाकी <b>${C.inr(m.baki)}</b></span></div>
+      ${hasJama ? `<label class="switch-row"><span><b>Include जमा</b><small>${showJama ? 'Bill ends with जमा and बाकी' : 'Bill ends at Total'}</small></span>
+        <input type="checkbox" id="jamaSw" ${showJama ? 'checked' : ''}><i class="switch"></i></label>` : '<p class="muted small">No जमा in these dates, so the bill ends at Total.</p>'}
+      <div class="bill-sum">
+        ${Math.abs(m.previous) >= 0.01 ? `<span>पिछला बाकी <b>${C.inr(m.previous)}</b></span>` : ''}<span>Goods <b>${C.inr(m.goods)}</b></span><span>Total <b>${C.inr(m.total)}</b></span>
+        ${showJama ? `${m.jama ? `<span>जमा <b>${C.inr(m.jama)}</b></span>` : ''}${m.chhoot ? `<span>छूट <b>${C.inr(m.chhoot)}</b></span>` : ''}<span>बाकी <b>${C.inr(m.baki)}</b></span>` : ''}
+      </div>
     </div>
     <div class="bill-wrap"><canvas id="billCanvas" aria-label="Memo bill preview"></canvas><div class="bill-loading">Drawing bill…</div></div>`;
-  const nav = (f, tt) => go(withQuery('/bill/' + id, { from: f, to: tt }));
+  const nav = (f, tt, j = q.jama) => go(withQuery('/bill/' + id, { from: f, to: tt, jama: j }));
   $('#pFrom').onchange = () => nav($('#pFrom').value, $('#pTo').value);
   $('#pTo').onchange = () => nav($('#pFrom').value, $('#pTo').value);
   $$('[data-b]').forEach((b) => b.onclick = () => {
     const k = b.dataset.b;
     nav(k === 'today' ? t : k === 'since' ? sinceLast : k === 'week' ? C.addDays(t, -6) : t.slice(0, 8) + '01', t);
   });
+  $('#jamaSw')?.addEventListener('change', (e) => { haptic(); replaceQuery('/bill/' + id, { from, to, jama: e.target.checked ? '' : '0' }); route(); });
   const canvas = $('#billCanvas');
-  drawMemoBill(canvas, m).then(() => { $('.bill-loading')?.remove(); });
+  drawMemoBill(canvas, m, { showJama }).then(() => { $('.bill-loading')?.remove(); });
   const fileName = `${(ledger.name_en || 'customer').replace(/[^\p{L}\p{N}_-]+/gu, '_')}_memo_${C.billDate(t).replaceAll('/', '-')}.png`;
   setActions([{ act: 'download', html: 'Download' }, { act: 'share', html: 'Share (WhatsApp)', cls: 'primary' }]);
   bindBar(async (a) => {
@@ -1965,7 +1973,7 @@ function renderBill(parts, q) {
     if (a === 'share') {
       const file = new File([blob], fileName, { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: 'N.S. Fruits memo', text: `${ledger.name} — बाकी ₹${C.inr(m.baki)}` }); }
+        try { await navigator.share({ files: [file], title: 'N.S. Fruits memo', text: showJama ? `${ledger.name} — बाकी ₹${C.inr(m.baki)}` : `${ledger.name} — Total ₹${C.inr(m.total)}` }); }
         catch (e) { if (e.name !== 'AbortError') toast('Sharing failed — use Download', { error: true }); }
         return;
       }

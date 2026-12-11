@@ -241,3 +241,15 @@ test('memo bill merges the same fruit at the same rate on one date', () => {
   assert.equal(m.groups[0].total, 7500 + 3400);
   assert.ok(m.balanced || true);
 });
+
+test('bill ends at Total when there is no जमा; with जमा it ends at बाकी', () => {
+  const d = sample();
+  const noJama = C.memoBill(d, 'c1', '2026-12-05', '2026-12-05');
+  assert.equal(noJama.jama, 0);
+  assert.deepEqual(C.billSummaryRows(noJama).map((r) => r.label), ['पिछला बाकी', 'Total']);
+  assert.ok(C.billSummaryRows(noJama).at(-1).double);
+  const withJama = C.memoBill(d, 'c1', '2026-12-02', '2026-12-11');
+  assert.deepEqual(C.billSummaryRows(withJama).map((r) => r.label), ['पिछला बाकी', 'Total', 'जमा', 'छूट', 'बाकी']);
+  // jama switched off on the bill screen → ends at Total
+  assert.deepEqual(C.billSummaryRows(withJama, { showJama: false }).map((r) => r.label), ['पिछला बाकी', 'Total']);
+});

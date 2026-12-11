@@ -491,6 +491,26 @@ export function memoBill(data, ledgerId, from, to, memoDate = isoDate()) {
   };
 }
 
+/**
+ * Closing rows of the memo bill.
+ *   With जमा (money received / छूट in the period, and showJama on): पिछला बाकी, Total, जमा, (छूट), बाकी
+ *   Without जमा:                                                    पिछला बाकी, Total  ← Total is the last line
+ */
+export function billSummaryRows(m, { showJama = true } = {}) {
+  const rows = [];
+  if (Math.abs(m.previous) >= 0.01) rows.push({ label: 'पिछला बाकी', amount: m.previous });
+  const withJama = showJama && (m.jama > 0 || m.chhoot > 0);
+  if (!withJama) {
+    rows.push({ label: 'Total', amount: m.total, ruleAbove: true, double: true, strong: true });
+    return rows;
+  }
+  rows.push({ label: 'Total', amount: m.total, ruleAbove: true });
+  if (m.jama > 0) rows.push({ label: 'जमा', amount: m.jama });
+  if (m.chhoot > 0) rows.push({ label: 'छूट', amount: m.chhoot });
+  rows.push({ label: 'बाकी', amount: m.baki, ruleAbove: true, double: true, strong: true });
+  return rows;
+}
+
 // ---------- dashboard ----------
 
 export function todaySummary(data, today = isoDate()) {
