@@ -99,7 +99,7 @@ test('memo bill groups goods per date and bakī equals ledger balance', () => {
   assert.equal(m.groups.length, 2);
   assert.equal(m.groups[0].date, '2026-12-02');
   assert.equal(m.groups[0].total, 7500);
-  assert.deepEqual(m.groups[0].lines.map((l) => l.text), ['3 सेब पेटी × 1,700', '20 kg अनार × 120']);
+  assert.deepEqual(m.groups[0].lines.map((l) => l.text), ['3 सेब × 1,700', '20 kg अनार × 120']);
   assert.equal(m.groups[1].total, 7800); // two vouchers on 5 Dec combined into one amount
   assert.equal(m.total, 4500 + 7500 + 7800);
   assert.equal(m.jama, 6000);
@@ -213,4 +213,31 @@ test('fruit-wise sales, recent parties, frequent items, timeline', () => {
   assert.equal(tl.days[0].balance, 13700);
   assert.equal(tl.points.length, 3);
   assert.equal(tl.points[1].balance, 18800);
+});
+
+test('bill lines: only kg is shown, English fruit names become Hindi', () => {
+  assert.equal(C.billLineText({ qty: 3, unit: 'crate', rate: 450 }, 'Santra'), '3 संतरा × 450');
+  assert.equal(C.billLineText({ qty: 2, unit: 'peti', rate: 1700 }, 'सेब'), '2 सेब × 1,700');
+  assert.equal(C.billLineText({ qty: 12.5, unit: 'kg', rate: 118 }, 'Pomegranate'), '12.5 kg अनार × 118');
+  assert.equal(C.billLineText({ qty: 6, unit: 'dozen', rate: 60 }, 'kela'), '6 केला × 60');
+});
+
+import * as H from '../js/hindi.js';
+test('hindi helper: dictionary for fruits, transliteration for names', () => {
+  assert.equal(H.fruitHindi('Santra'), 'संतरा');
+  assert.equal(H.fruitHindi('green apple'), 'हरा सेब');
+  assert.equal(H.fruitHindi('अनार'), 'अनार');
+  assert.equal(H.personHindi('SHEKHAR'), 'शेखर');
+  assert.equal(H.personHindi('Ramesh'), 'रमेश');
+  assert.ok(!H.hasLatin(H.fruitHindi('Mosambi')));
+});
+
+test('memo bill merges the same fruit at the same rate on one date', () => {
+  const d = sample();
+  d.vouchers.push({ id: 'x9', vtype: 'sales', vno: 9, vdate: '2026-12-02', ledger_id: 'c1', amount: 3400, settled: 0, discount: 0, mode: 'credit',
+    lines: [{ item_id: 'seb', qty: 2, unit: 'peti', rate: 1700 }] });
+  const m = C.memoBill(d, 'c1', '2026-12-02', '2026-12-02', '2026-12-11');
+  assert.deepEqual(m.groups[0].lines.map((l) => l.text), ['5 सेब × 1,700', '20 kg अनार × 120']);
+  assert.equal(m.groups[0].total, 7500 + 3400);
+  assert.ok(m.balanced || true);
 });

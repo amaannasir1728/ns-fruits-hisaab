@@ -7,6 +7,7 @@
 //  पिछला बाकी, Total, जमा, (छूट), बाकी. Memo No. is always left blank.
 // =====================================================================
 import { inr, billDate } from './calc.js';
+import { personHindi } from './hindi.js';
 
 const GREEN = '#1a2e1a';
 const GOLD = '#d4b040';
@@ -158,7 +159,7 @@ export async function drawMemoBill(canvas, m) {
   ctx.font = '56px Kalam, cursive';
   ctx.fillText(billDate(m.memoDate), 880, BAND + 98);
   ctx.font = '62px Kalam, cursive';
-  ctx.fillText(m.ledger?.name || '', 160, BAND + 198);
+  ctx.fillText(personHindi(m.ledger?.name || ''), 160, BAND + 198);
 
   // Fit the longest particulars line inside its column.
   const maxW = ACOL - PX - 70;
@@ -174,13 +175,19 @@ export async function drawMemoBill(canvas, m) {
     ctx.fillText(r.date, DCOL / 2 + 18, r.lines[0].y);
     ctx.textAlign = 'left'; ctx.font = lineFont;
     for (const l of r.lines) ctx.fillText(l.text, PX, l.y);
-    // brace spanning the date's lines, pointing at the combined amount
-    const bx = ACOL - 62;
-    const y1 = r.top + 14;
-    const y2 = r.bottom - 6;
-    brace(ctx, bx, y1, y2, 18);
-    ctx.font = '54px Kalam, cursive'; ctx.textAlign = 'right';
-    ctx.fillText(inr(r.amount), 1150, (y1 + y2) / 2 + 18);
+    if (r.lines.length > 1) {
+      // Several fruits on one date: a "}" spanning them points at the date's combined amount.
+      const bx = ACOL - 62;
+      const y1 = r.top + 14;
+      const y2 = r.bottom - 6;
+      brace(ctx, bx, y1, y2, 18);
+      ctx.font = '54px Kalam, cursive'; ctx.textAlign = 'right';
+      ctx.fillText(inr(r.amount), 1150, (y1 + y2) / 2 + 18);
+    } else {
+      // One fruit on the date: its amount sits on the same line, no brace.
+      ctx.font = '54px Kalam, cursive'; ctx.textAlign = 'right';
+      ctx.fillText(inr(r.amount), 1150, r.lines[0].y);
+    }
     ctx.textAlign = 'left';
   }
 

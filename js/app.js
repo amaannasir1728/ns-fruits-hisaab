@@ -6,6 +6,7 @@ import * as C from './calc.js';
 import { SupabaseStore, LocalStore, friendlyError } from './store.js';
 import { drawMemoBill, canvasBlob, prepareBillAssets } from './bill.js';
 import CONFIG from './config.js';
+import { hasLatin, suggestHindi, fruitHindi, personHindi } from './hindi.js';
 
 // ---------------------------------------------------------------------
 // State & small helpers
@@ -363,6 +364,53 @@ function keypad({ title, value = '', hint = '', decimal = true, prefix = '', suf
     onClose: () => pad?.detach(),
   });
 }
+const titleCase = (t) => String(t || '').trim().toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
+
+/**
+ * Hindi-name helper for a name field: when English is typed, it shows Hindi suggestions
+ * (first one picked automatically) and keeps the English in the "English name" field.
+ * resolve() returns { name: Hindi, name_en: English } for saving.
+ */
+function hindiAssist(root, nameSel, enSel, { fruit = false } = {}) {
+  const nameEl = $(nameSel, root);
+  const enEl = $(enSel, root);
+  const host = document.createElement('div');
+  host.className = 'hi-sugg';
+  host.hidden = true;
+  nameEl.insertAdjacentElement('afterend', host);
+  let chosen = null;
+  let autoEn = !enEl.value.trim();
+  const run = debounce(async () => {
+    const t = nameEl.value.trim();
+    if (!hasLatin(t)) { host.hidden = true; chosen = null; return; }
+    if (autoEn) enEl.value = titleCase(t);
+    host.hidden = false;
+    host.innerHTML = `<small>Will be saved in Hindi as</small><div class="chips"><span class="chip on">${esc(fruit ? fruitHindi(t) : personHindi(t))}</span></div>`;
+    const list = await suggestHindi(t, { fruit });
+    if (nameEl.value.trim() !== t || !list.length) return;
+    if (!chosen || !list.includes(chosen)) chosen = list[0];
+    host.innerHTML = `<small>Will be saved in Hindi as — tap to change</small><div class="chips">${list.map((x) => `<button type="button" class="chip ${x === chosen ? 'on' : ''}" data-h="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
+  }, 280);
+  host.addEventListener('click', (e) => {
+    const h = e.target.closest('[data-h]')?.dataset.h;
+    if (!h) return;
+    chosen = h;
+    $$('[data-h]', host).forEach((b) => b.classList.toggle('on', b.dataset.h === h));
+    haptic();
+  });
+  nameEl.addEventListener('input', () => { chosen = null; run(); });
+  enEl.addEventListener('input', () => { autoEn = !enEl.value.trim(); });
+  run();
+  return {
+    resolve() {
+      const t = nameEl.value.trim();
+      const en = enEl.value.trim();
+      if (!hasLatin(t)) return { name: t, name_en: en };
+      return { name: chosen || (fruit ? fruitHindi(t) : personHindi(t)), name_en: en || titleCase(t) };
+    },
+  };
+}
+
 /** Shows a number being typed with Indian grouping but keeps typed decimals: "12345.5" → "12,345.5". */
 function formatTyped(s) {
   const [a, b] = s.split('.');
@@ -539,6 +587,7 @@ function onGlobalClick(e) {
   if (act === 'back') goBack();
   const nav = e.target.closest('[data-go]')?.dataset.go;
   if (nav) go(nav);
+  if (e.target.closest('[data-convert-names]')) convertNamesSheet();
 }
 
 // Keyboard shortcuts for use on a PC (Tally style)
@@ -612,6 +661,7 @@ function renderHome() {
     <a class="kpi red" href="#/udhaar"><label>Total udhaar</label><b>${money(sum.udhaar)}</b><small>${sum.udhaarParties} customers</small></a>
     <a class="kpi" href="#${withQuery('/daybook', { from: monthFrom, to: t })}"><label>This month</label><b>${money(monthSales)}</b><small>sales</small></a>
   </section>
+  ${englishNamesCard()}
   ${empty ? `<section class="card hero-empty">
     <div class="he-icon">${icon('plus', 30)}</div>
     <b>Start with your first sale</b>
@@ -727,6 +777,73 @@ function sparkline(points, w = 300, h = 56) {
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
     <path d="${d} L${x(points.length - 1).toFixed(1)},${h} L4,${h} Z" class="sp-fill"/><path d="${d}" class="sp-line"/>
     <circle cx="${x(points.length - 1).toFixed(1)}" cy="${y(vals[vals.length - 1]).toFixed(1)}" r="3.5" class="sp-dot"/></svg>`;
+}
+
+// ---------------------------------------------------------------------
+// Convert names typed in English to Hindi (bills always show Hindi)
+// ---------------------------------------------------------------------
+const englishNames = () => [
+  ...S.data.items.filter((i) => hasLatin(i.name)).map((rec) => ({ kind: 'item', rec })),
+  ...S.data.ledgers.filter((l) => hasLatin(l.name)).map((rec) => ({ kind: 'ledger', rec })),
+];
+
+function englishNamesCard() {
+  const n = englishNames().length;
+  if (!n) return '';
+  return `<section class="card hi-card"><div class="hi-ic">अ</div><div class="hi-main"><b>${n} ${n === 1 ? 'name is' : 'names are'} in English</b>
+    <small>Bills show names in Hindi. Convert them once so the app shows Hindi too.</small></div>
+    <button class="btn sm primary" data-convert-names>Convert</button></section>`;
+}
+
+async function convertNamesSheet() {
+  const rows = englishNames();
+  if (!rows.length) { toast('All names are already in Hindi'); return; }
+  const done = await sheet({
+    title: 'Save names in Hindi',
+    body: `<p class="muted">The first spelling is picked. Tap another if it is better. English names stay saved for search.</p>
+      <div id="cvList" class="cv-list"></div>
+      <button class="btn primary block" id="cvSave" ${canWrite() ? '' : 'disabled'}>Save all in Hindi</button>`,
+    onMount: async (el, close) => {
+      const choice = new Map();
+      rows.forEach((r, i) => choice.set(i, r.kind === 'item' ? fruitHindi(r.rec.name) : personHindi(r.rec.name)));
+      const draw = () => {
+        $('#cvList', el).innerHTML = rows.map((r, i) => `<div class="cv-row">
+          <div class="cv-old"><b>${esc(r.rec.name)}</b><small>${r.kind === 'item' ? 'Fruit' : GROUP_WORD[r.rec.grp]}</small></div>
+          <div class="chips" data-i="${i}">${(r.sugg && r.sugg.length ? r.sugg : [choice.get(i)]).map((x) => `<button type="button" class="chip ${x === choice.get(i) ? 'on' : ''}" data-h="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`).join('');
+      };
+      draw();
+      $('#cvList', el).addEventListener('click', (e) => {
+        const b = e.target.closest('[data-h]');
+        if (!b) return;
+        choice.set(Number(b.parentElement.dataset.i), b.dataset.h);
+        haptic();
+        draw();
+      });
+      await Promise.all(rows.map(async (r, i) => {
+        r.sugg = await suggestHindi(r.rec.name, { fruit: r.kind === 'item' });
+        if (r.sugg.length) choice.set(i, r.sugg[0]);
+      }));
+      if (el.isConnected) draw();
+      $('#cvSave', el).onclick = async () => {
+        const btn = $('#cvSave', el);
+        btn.disabled = true; btn.textContent = 'Saving…';
+        let n = 0;
+        for (const [i, r] of rows.entries()) {
+          const upd = { ...r.rec, name: choice.get(i), name_en: r.rec.name_en || titleCase(r.rec.name) };
+          try {
+            const saved = r.kind === 'item' ? await S.store.saveItem(upd) : await S.store.saveLedger(upd);
+            const list = r.kind === 'item' ? S.data.items : S.data.ledgers;
+            list[list.findIndex((x) => x.id === saved.id)] = saved;
+            n++;
+          } catch (err) { toast(`${r.rec.name}: ${friendlyError(err)}`, { error: true }); }
+        }
+        setData(S.data);
+        toast(`${n} ${n === 1 ? 'name' : 'names'} saved in Hindi`);
+        close(true);
+      };
+    },
+  });
+  if (done) route();
 }
 
 // ---------------------------------------------------------------------
@@ -852,7 +969,7 @@ function tlItem(v, ledger) {
   const effect = C.r2(s * (e.dr - e.cr));
   let title = `${VT_SHORT[v.vtype]} #${v.vno ?? ''}`;
   let detail = '';
-  if (v.lines?.length) detail = v.lines.map((x) => C.billLineText(x, S.itemsById.get(x.item_id)?.name || '?')).join(' · ');
+  if (v.lines?.length) detail = v.lines.map((x) => `${C.qtyStr(x.qty)} ${x.unit} ${S.itemsById.get(x.item_id)?.name || '?'} × ${C.inr(x.rate)}`).join(' · ');
   if (v.vtype === 'sales' || v.vtype === 'purchase') {
     detail += Number(v.settled) > 0 ? ` · paid ${money(v.settled)} ${C.MODE_LABEL[v.mode]}` : ' · udhaar';
   } else if (v.vtype === 'receipt' || v.vtype === 'payment') {
@@ -981,7 +1098,7 @@ function createLedgerSheet({ name = '', grp = 'debtor', groups = [grp] }) {
     title: `New ${GROUP_WORD[grp]}`,
     body: `<form class="form" id="clForm" novalidate>
       ${groups.length > 1 ? `<div class="seg wide" id="clGrp">${groups.map((g) => `<button type="button" data-g="${g}" class="${g === grp ? 'on' : ''}">${GROUP_WORD[g][0].toUpperCase() + GROUP_WORD[g].slice(1)}</button>`).join('')}</div>` : ''}
-      <div class="field"><label>Name (in Hindi) *</label><input id="clName" value="${esc(name)}" placeholder="e.g. शादाब" required></div>
+      <div class="field"><label>Name * <small class="muted">(Hindi or English — saved in Hindi)</small></label><input id="clName" value="${esc(name)}" placeholder="e.g. शादाब or Shadab" required></div>
       <div class="field"><label>Name in English (for search)</label><input id="clEn" placeholder="e.g. Shadab"></div>
       <div class="field" id="clPhoneW"><label>Mobile (for WhatsApp)</label><input id="clPhone" type="tel" inputmode="tel" placeholder="10-digit mobile"></div>
       <div class="field" id="clOpenW"><label id="clOpenL">Old udhaar before this app (पिछला बाकी)</label><input id="clOpen" type="number" inputmode="decimal" placeholder="0"></div>
@@ -1002,9 +1119,10 @@ function createLedgerSheet({ name = '', grp = 'debtor', groups = [grp] }) {
         sync();
       });
       sync();
+      const ha = hindiAssist(el, '#clName', '#clEn', { fruit: false });
       $('#clForm', el).onsubmit = async (e) => {
         e.preventDefault();
-        const l = { name: $('#clName', el).value.trim(), name_en: $('#clEn', el).value.trim(), grp: g, phone: $('#clPhone', el).value.trim(), opening_balance: g === 'expense' ? 0 : Number($('#clOpen', el).value) || 0 };
+        const l = { ...ha.resolve(), grp: g, phone: $('#clPhone', el).value.trim(), opening_balance: g === 'expense' ? 0 : Number($('#clOpen', el).value) || 0 };
         const err = $('#clErr', el);
         if (!l.name) { err.hidden = false; err.textContent = 'Name is required'; return; }
         try {
@@ -1025,7 +1143,7 @@ function createItemSheet(name = '') {
   return sheet({
     title: 'New fruit',
     body: `<form class="form" id="ciForm" novalidate>
-      <div class="field"><label>Name (in Hindi) *</label><input id="ciName" value="${esc(name)}" placeholder="e.g. सेब" required></div>
+      <div class="field"><label>Fruit name * <small class="muted">(Hindi or English — saved in Hindi)</small></label><input id="ciName" value="${esc(name)}" placeholder="e.g. सेब or Apple" required></div>
       <div class="field"><label>Name in English (for search)</label><input id="ciEn" placeholder="e.g. Apple"></div>
       <div class="field"><label>Usual unit</label><div class="seg wide" id="ciUnit">${C.UNITS.map((u, i) => `<button type="button" data-u="${u}" class="${i === 0 ? 'on' : ''}">${u}</button>`).join('')}</div></div>
       <div class="form-errors" id="ciErr" hidden></div>
@@ -1038,9 +1156,10 @@ function createItemSheet(name = '') {
         unit = u;
         $$('#ciUnit button', el).forEach((b) => b.classList.toggle('on', b.dataset.u === u));
       };
+      const ha = hindiAssist(el, '#ciName', '#ciEn', { fruit: true });
       $('#ciForm', el).onsubmit = async (e) => {
         e.preventDefault();
-        const it = { name: $('#ciName', el).value.trim(), name_en: $('#ciEn', el).value.trim(), default_unit: unit, kg_per_crate: null, opening: {} };
+        const it = { ...ha.resolve(), default_unit: unit, kg_per_crate: null, opening: {} };
         const err = $('#ciErr', el);
         if (!it.name) { err.hidden = false; err.textContent = 'Name is required'; return; }
         try {
@@ -1598,6 +1717,7 @@ function renderMasters(parts, q) {
   $('#main').innerHTML = `<div class="tabs">
       <a class="tab ${tab === 'ledgers' ? 'on' : ''}" href="#${withQuery('/masters', { tab: 'ledgers' })}">Ledgers</a>
       <a class="tab ${tab === 'items' ? 'on' : ''}" href="#${withQuery('/masters', { tab: 'items' })}">Stock Items</a></div>
+    ${englishNamesCard()}
     <input class="search" type="search" id="mSearch" placeholder="Search name or phone…" value="${esc(q.s || '')}">
     <div class="card list">${body}</div>`;
   const s = $('#mSearch');
@@ -1606,7 +1726,7 @@ function renderMasters(parts, q) {
 
 function ledgerFieldsHtml(l, allowedGroups = ['debtor', 'creditor', 'expense']) {
   const openLabel = { debtor: 'Opening udhaar (पिछला बाकी) — what the customer owed before you started this app', creditor: 'Opening payable — what you owed the supplier before you started this app', expense: '' }[l.grp];
-  return `<div class="field"><label>Name (in Hindi) *</label><input id="lName" value="${esc(l.name || '')}" placeholder="e.g. शादाब" required></div>
+  return `<div class="field"><label>Name * <small class="muted">(Hindi or English — saved in Hindi)</small></label><input id="lName" value="${esc(l.name || '')}" placeholder="e.g. शादाब" required></div>
     <div class="field"><label>Name in English (for search)</label><input id="lNameEn" value="${esc(l.name_en || '')}" placeholder="e.g. Shadab"></div>
     <div class="field"><label>Under (Group)</label><select id="lGrp">${allowedGroups.map((g) => `<option value="${g}" ${g === l.grp ? 'selected' : ''}>${C.GROUP_LABEL[g]}</option>`).join('')}</select></div>
     <div class="field" id="lPhoneWrap"><label>Mobile (for WhatsApp)</label><input id="lPhone" type="tel" inputmode="tel" value="${esc(l.phone || '')}" placeholder="10-digit mobile"></div>
@@ -1638,6 +1758,7 @@ function renderLedgerForm(id, q) {
     $('#lOpenLabel').textContent = g === 'debtor' ? 'Opening udhaar (पिछला बाकी) — what the customer owed before you started this app' : 'Opening payable — what you owed the supplier before you started this app';
   });
   $('#lForm').addEventListener('input', () => { S.dirty = true; });
+  const ha = hindiAssist(document, '#lName', '#lNameEn', { fruit: false });
   const acts = [{ act: 'cancel', html: 'Cancel' }];
   if (!isNew) acts.push({ act: 'delete', html: 'Delete', cls: 'danger' });
   acts.push({ act: 'accept', html: 'Accept', cls: 'primary', disabled: !canWrite() });
@@ -1645,7 +1766,7 @@ function renderLedgerForm(id, q) {
   bindBar(async (act) => {
     if (act === 'cancel') goBack();
     if (act === 'accept') {
-      const data = readLedgerFields(document);
+      const data = { ...readLedgerFields(document), ...ha.resolve() };
       if (!data.name) return toast('Name is required', { error: true });
       try {
         const saved = await S.store.saveLedger({ ...l, ...data, is_active: isNew ? true : $('#lActive').checked });
@@ -1666,7 +1787,7 @@ function renderLedgerForm(id, q) {
 
 function itemFieldsHtml(it, withOpening = true) {
   const op = it.opening || {};
-  return `<div class="field"><label>Name (in Hindi) *</label><input id="iName" value="${esc(it.name || '')}" placeholder="e.g. सेब" required></div>
+  return `<div class="field"><label>Name * <small class="muted">(Hindi or English — saved in Hindi)</small></label><input id="iName" value="${esc(it.name || '')}" placeholder="e.g. सेब" required></div>
     <div class="field"><label>Name in English (for search)</label><input id="iNameEn" value="${esc(it.name_en || '')}" placeholder="e.g. Apple"></div>
     <div class="field"><label>Usual unit</label><select id="iUnit">${C.UNITS.map((u) => `<option ${u === it.default_unit ? 'selected' : ''}>${u}</option>`).join('')}</select></div>
     <div class="field"><label>Approx. kg in one crate (optional)</label><input id="iKgc" type="number" inputmode="decimal" step="0.01" value="${esc(it.kg_per_crate || '')}" placeholder="e.g. 20"></div>
@@ -1697,6 +1818,7 @@ function renderItemForm(id) {
   $('#main').innerHTML = `<form class="card form" id="iForm" novalidate>${itemFieldsHtml(it)}
     ${isNew ? '' : `<label class="check"><input type="checkbox" id="iActive" ${it.is_active !== false ? 'checked' : ''}> Active</label>`}</form>`;
   $('#iForm').addEventListener('input', () => { S.dirty = true; });
+  const ha = hindiAssist(document, '#iName', '#iNameEn', { fruit: true });
   const acts = [{ act: 'cancel', html: 'Cancel' }];
   if (!isNew) acts.push({ act: 'delete', html: 'Delete', cls: 'danger' });
   acts.push({ act: 'accept', html: 'Accept', cls: 'primary', disabled: !canWrite() });
@@ -1704,7 +1826,7 @@ function renderItemForm(id) {
   bindBar(async (act) => {
     if (act === 'cancel') goBack();
     if (act === 'accept') {
-      const data = readItemFields(document);
+      const data = { ...readItemFields(document), ...ha.resolve() };
       if (!data.name) return toast('Name is required', { error: true });
       try {
         const saved = await S.store.saveItem({ ...it, ...data, is_active: isNew ? true : $('#iActive').checked });

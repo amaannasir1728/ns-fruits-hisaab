@@ -223,6 +223,11 @@ body.show-tabs .tabbar { display: flex; }
   font-size: 14.5px; box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(14px); transition: opacity .2s, transform .25s var(--ease);
 }
 .toast.show { opacity: 1; transform: none; }
+.toast { pointer-events: none; }
+.toast button { pointer-events: auto; }
+/* While a sheet (number pad, picker) is open, messages move to the top so they never cover keys. */
+body:has(.sheet-wrap) .toast { bottom: auto; top: calc(12px + env(safe-area-inset-top)); transform: translateY(-14px); }
+body:has(.sheet-wrap) .toast.show { transform: none; }
 .toast.error { background: var(--red); }
 .toast button { background: var(--gold); color: #1d1a0c; border: 0; border-radius: 9px; padding: 8px 12px; font-weight: 700; white-space: nowrap; }
 
@@ -437,6 +442,20 @@ body.show-tabs .tabbar { display: flex; }
 .pv-wrap { position: relative; border-radius: 12px; overflow: hidden; background: #fafbf9; border: 1px solid var(--line); min-height: 120px; }
 .pv-wrap canvas { display: block; width: 100%; height: auto; }
 .pv-empty { padding: 28px 16px; text-align: center; color: var(--muted); font-size: 14px; }
+
+/* ---------- Hindi names ---------- */
+.hi-sugg { margin-top: 8px; }
+.hi-sugg small { display: block; color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+.hi-sugg .chip { font-size: 16px; }
+.hi-card { display: flex; align-items: center; gap: 12px; background: var(--gold-50); border: 1px solid #efdfa6; }
+.hi-ic { width: 42px; height: 42px; border-radius: 13px; background: var(--gold); color: #3a2f05; display: grid; place-items: center; font-size: 22px; font-weight: 700; flex: none; }
+.hi-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hi-main small { color: #6d5a1a; }
+.cv-list { margin: 6px 0 10px; }
+.cv-row { padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.cv-old { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.cv-old small { color: var(--muted); }
+.cv-row .chip { font-size: 16px; }
 
 /* ---------- receive / pay ---------- */
 .amount-card { text-align: center; }

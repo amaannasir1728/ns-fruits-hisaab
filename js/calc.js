@@ -9,6 +9,7 @@
 //                    narration, created_at, lines: [{item_id, qty, unit, rate, amount, sort}]}]
 //    data.settings {opening_cash, opening_gpay, opening_bank, ...}
 // =====================================================================
+import { fruitHindi } from './hindi.js';
 
 export const UNITS = ['crate', 'peti', 'kg', 'dozen', 'pcs'];
 export const MODES = ['cash', 'gpay', 'bank'];
@@ -419,11 +420,12 @@ export function profitLoss(data, from, to) {
 
 // ---------- memo bill ----------
 
-/** Text of one memo line: "3 सेब पेटी × 1,700", "20 kg अनार × 120". */
+/** Text of one memo line. Only "kg" is written; crate / peti / dozen / pcs are left out:
+ *  "3 सेब × 1,700", "20 kg अनार × 120". The fruit name is always in Hindi. */
 export function billLineText(line, itemName) {
   const q = qtyStr(line.qty);
-  const packing = UNIT_HINDI_PACKING[line.unit];
-  const body = packing ? `${q} ${itemName} ${packing}` : `${q} ${line.unit} ${itemName}`;
+  const name = fruitHindi(itemName);
+  const body = line.unit === 'kg' ? `${q} kg ${name}` : `${q} ${name}`;
   return `${body} × ${inr(line.rate)}`;
 }
 
@@ -451,7 +453,15 @@ export function memoBill(data, ledgerId, from, to, memoDate = isoDate()) {
       for (const l of [...(v.lines || [])].sort((a, b) => (a.sort || 0) - (b.sort || 0))) {
         const name = itemsById.get(l.item_id)?.name || '?';
         const amount = r2(Number(l.qty) * Number(l.rate));
-        g.lines.push({ text: billLineText(l, name), item: name, qty: Number(l.qty), unit: l.unit, rate: Number(l.rate), amount });
+        // Same fruit, unit and rate on the same date (e.g. two small sales) → one line.
+        const same = g.lines.find((x) => x.itemId === l.item_id && x.unit === l.unit && x.rate === Number(l.rate));
+        if (same) {
+          same.qty = Math.round((same.qty + Number(l.qty)) * 1000) / 1000;
+          same.amount = r2(same.amount + amount);
+          same.text = billLineText({ qty: same.qty, unit: same.unit, rate: same.rate }, name);
+        } else {
+          g.lines.push({ text: billLineText(l, name), itemId: l.item_id, item: fruitHindi(name), qty: Number(l.qty), unit: l.unit, rate: Number(l.rate), amount });
+        }
         g.total = r2(g.total + amount);
       }
       groupsByDate.set(v.vdate, g);
