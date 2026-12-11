@@ -122,6 +122,13 @@ export class SupabaseStore {
     if (error) throw error;
   }
 
+  /** Deletes a customer/supplier together with every entry made for them (one statement each). */
+  async deleteLedgerWithEntries(id) {
+    const v = await this.client.from('vouchers').delete().eq('ledger_id', id);
+    if (v.error) throw v.error;
+    await this.deleteLedger(id);
+  }
+
   async saveItem(i) {
     const row = {
       name: i.name.trim(), name_en: i.name_en?.trim() || null, default_unit: i.default_unit,
@@ -237,6 +244,12 @@ export class LocalStore {
 
   async deleteLedger(id) {
     if (this.db.vouchers.some((v) => v.ledger_id === id)) { const e = new Error('foreign key'); e.code = '23503'; throw e; }
+    this.db.ledgers = this.db.ledgers.filter((x) => x.id !== id);
+    this.#persist();
+  }
+
+  async deleteLedgerWithEntries(id) {
+    this.db.vouchers = this.db.vouchers.filter((v) => v.ledger_id !== id);
     this.db.ledgers = this.db.ledgers.filter((x) => x.id !== id);
     this.#persist();
   }

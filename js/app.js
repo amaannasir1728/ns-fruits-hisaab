@@ -165,13 +165,97 @@ function shell() {
       <a class="tb" data-tab="bills" href="#/bills">${icon('bill')}<span>Bills</span></a>
       <a class="tb" data-tab="more" href="#/more">${icon('menu')}<span>More</span></a>
     </nav>
+    ${sidebarHtml()}
     <div id="sheetRoot"></div>
     <div id="toast" class="toast" hidden></div>`;
   document.body.addEventListener('click', onGlobalClick);
+  $('#sideLogout')?.addEventListener('click', logout);
+  $('#sideInstall')?.addEventListener('click', installApp);
+  syncInstallButton();
   $('#hdrActions').addEventListener('click', (e) => {
     const b = e.target.closest('[data-hact]');
     if (b && S.headerHandler) S.headerHandler(b.dataset.hact);
   });
+}
+
+// ---------------------------------------------------------------------
+// Desktop sidebar (shown on screens 1024px and wider; phones keep the bottom tabs)
+// ---------------------------------------------------------------------
+const SIDE_NAV = [
+  ['', [
+    ['home', '#/home', 'home', 'Home', ''],
+    ['udhaar', '#/udhaar', 'users', 'Udhaar', ''],
+    ['bills', '#/bills', 'bill', 'Bills', ''],
+  ]],
+  ['Entries', [
+    ['sale', '#/sale', 'plus', 'New sale', 'F8'],
+    ['receipt', '#/receipt', 'receive', 'Receive money', 'F6'],
+    ['purchase', '#/purchase', 'truck', 'Purchase', 'F9'],
+    ['payment', '#/payment', 'pay', 'Payment', 'F5'],
+    ['wastage', '#/wastage', 'waste', 'Wastage', 'F7'],
+  ]],
+  ['Reports', [
+    ['daybook', '#/daybook', 'book', 'Day Book', ''],
+    ['stock', '#/stock', 'box', 'Stock', ''],
+    ['cashbook', '#/cashbook', 'wallet', 'Cash / GPay / Bank', ''],
+    ['pl', '#/pl', 'chart', 'Profit & Loss', ''],
+    ['ledger', '#/ledger', 'list', 'Ledger statement', ''],
+    ['payables', '#/udhaar?grp=creditor', 'truck', 'Payables', ''],
+  ]],
+  ['Masters & data', [
+    ['masters', '#/masters', 'users', 'Customers & suppliers', ''],
+    ['fruits', '#/masters?tab=items', 'tag', 'Fruits', ''],
+    ['import', '#/import', 'upload', 'Import customers', ''],
+    ['backup', '#/backup', 'download', 'Export / Backup', ''],
+    ['settings', '#/settings', 'settings', 'Settings', ''],
+  ]],
+];
+
+function sidebarHtml() {
+  const who = S.memberName || (S.store?.kind === 'demo' ? 'Demo mode' : '');
+  return `<aside class="side" aria-label="Main menu">
+    <a class="side-brand" href="#/home"><img src="icons/grapes.png" alt=""><span><b>N.S. Fruits</b><small>Nagpada, Mumbai</small></span></a>
+    <button class="side-goto" data-goto>${icon('search', 18)}<span>Go to…</span><kbd>Alt G</kbd></button>
+    <nav class="side-nav">
+      ${SIDE_NAV.map(([head, links]) => `${head ? `<div class="sn-head">${head}</div>` : ''}${links.map(([key, href, ic, label, key2]) => `<a class="sn${key === 'sale' ? ' sn-sale' : ''}" data-nav="${key}" href="${href}">${icon(ic, 19)}<span>${label}</span>${key2 ? `<kbd>${key2}</kbd>` : ''}</a>`).join('')}`).join('')}
+    </nav>
+    <div class="side-foot">
+      <button class="sf-btn" id="sideInstall" hidden>${icon('download', 18)}<span>Install on this computer</span></button>
+      <button class="sf-btn" data-shortcuts>${icon('list', 18)}<span>Keyboard shortcuts</span><kbd>?</kbd></button>
+      <div class="sf-user">${avatar(who || 'N', 'sm')}<span><b>${esc(who || 'N.S. Fruits')}</b><small id="sideSync">Connecting…</small></span>
+        ${S.store?.kind === 'supabase' ? `<button class="icon-btn sm" id="sideLogout" title="Logout" aria-label="Logout">${icon('logout', 18)}</button>` : ''}</div>
+    </div>
+  </aside>`;
+}
+
+/** Which sidebar link is active for the current screen. */
+function navKey(parts, q) {
+  const p = parts[0] || 'home';
+  if (p === 'udhaar' || p === 'outstanding') return q.grp === 'creditor' ? 'payables' : 'udhaar';
+  if (p === 'masters') return q.tab === 'items' ? 'fruits' : 'masters';
+  if (p === 'item-form') return 'fruits';
+  if (p === 'ledger-form') return 'masters';
+  if (p === 'bill') return 'bills';
+  if (p === 'party') { const l = S.ledgersById?.get(parts[1]); return l?.grp === 'debtor' ? 'udhaar' : l?.grp === 'creditor' ? 'payables' : 'masters'; }
+  if (p === 'voucher') { const v = S.data?.vouchers.find((x) => x.id === parts[2]); return v ? ({ sales: 'sale' }[v.vtype] || v.vtype) : 'daybook'; }
+  return p;
+}
+
+async function logout() {
+  if (await confirmBox('Logout', 'Logout from this device?', 'Logout')) { await S.store.signOut(); location.hash = ''; location.reload(); }
+}
+
+// "Install on this computer": Chrome and Edge offer the app as a desktop window.
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; syncInstallButton(); });
+window.addEventListener('appinstalled', () => { installEvent = null; syncInstallButton(); toast('Installed. Open N.S. Fruits from your Start menu or Dock.'); });
+function syncInstallButton() { const b = $('#sideInstall'); if (b) b.hidden = !installEvent; }
+async function installApp() {
+  if (!installEvent) return;
+  installEvent.prompt();
+  try { await installEvent.userChoice; } catch { /* closed */ }
+  installEvent = null;
+  syncInstallButton();
 }
 
 /** Sets the header title. Root tabs show the logo in the corner; inner pages show a back arrow. */
@@ -183,6 +267,9 @@ function setTitle(text, sub = '') {
   $('#subtitle').textContent = sub && sub.length > 2 ? sub : '';
   document.title = text === 'N.S. Fruits' ? 'N.S. Fruits' : `${text} · N.S. Fruits`;
   $$('.tb').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
+  const { parts, q } = parseHash();
+  const key = navKey(parts, q);
+  $$('.sn').forEach((a) => a.classList.toggle('on', a.dataset.nav === key));
 }
 
 /** Icon buttons on the right of the header. */
@@ -231,12 +318,17 @@ function setBanner() {
   const dot = $('#syncDot');
   if (!b) return;
   let msg = '';
-  if (S.store?.kind === 'demo') msg = 'Demo mode — data stays on this phone only.';
+  if (S.store?.kind === 'demo') msg = 'Demo mode — data stays on this device only.';
   if (S.store?.kind === 'supabase' && (!S.online || S.readOnly)) msg = 'Offline — showing the last saved data. Saving is paused until internet is back.';
   b.hidden = !msg;
   b.textContent = msg;
   b.className = 'banner' + (S.store?.kind === 'demo' ? ' demo' : ' offline');
   if (dot) dot.className = 'sync-dot ' + (S.store?.kind === 'demo' ? 'demo' : S.online && !S.readOnly ? 'on' : 'off');
+  const side = $('#sideSync');
+  if (side) {
+    side.textContent = S.store?.kind === 'demo' ? 'Data on this device only' : S.online && !S.readOnly ? 'Live sync on' : 'Offline · read only';
+    side.className = S.store?.kind === 'demo' ? '' : S.online && !S.readOnly ? 'ok' : 'off';
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -559,6 +651,7 @@ function route() {
   const main = $('#main');
   main.className = '';
   main.innerHTML = '';
+  document.body.dataset.page = parts[0] || 'home';
   try {
     fn(parts, q);
   } catch (e) {
@@ -587,6 +680,8 @@ function onGlobalClick(e) {
   const nav = e.target.closest('[data-go]')?.dataset.go;
   if (nav) go(nav);
   if (e.target.closest('[data-convert-names]')) convertNamesSheet();
+  if (e.target.closest('[data-goto]')) goToSheet();
+  if (e.target.closest('[data-shortcuts]')) shortcutsSheet();
 }
 
 // Keyboard shortcuts for use on a PC (Tally style)
@@ -595,6 +690,16 @@ function onKeyDown(e) {
   if ($('.sheet-wrap')) return;
   const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
   if (FKEYS[e.key]) { e.preventDefault(); go(FKEYS[e.key]); return; }
+  if (e.altKey && !e.ctrlKey && e.code === 'KeyG') { e.preventDefault(); goToSheet(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); goToSheet(); return; }
+  if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === '?') { e.preventDefault(); shortcutsSheet(); return; }
+    if (e.key === '/') {
+      const box = $('#main input[type="search"]');
+      if (box) { e.preventDefault(); box.focus(); box.select(); }
+      return;
+    }
+  }
   if ((e.ctrlKey || e.altKey) && e.key.toLowerCase() === 'a') {
     const b = $('[data-act="accept"], [data-act="save"]');
     if (b && !b.disabled) { e.preventDefault(); b.click(); }
@@ -602,6 +707,72 @@ function onKeyDown(e) {
   }
   if (e.key === 'Escape' && inField) { document.activeElement.blur(); return; }
   if (e.key === 'Escape') { e.preventDefault(); goBack(); }
+}
+
+/** Tally-style "Go To" (Alt+G or Ctrl+K): jump to any customer, supplier or screen by typing. */
+function goToSheet() {
+  if ($('.sheet-wrap')) return;
+  const pages = SIDE_NAV.flatMap(([, links]) => links).map(([, href, ic, label, key]) => ({ kind: 'page', href, ic, label, sub: key ? `Shortcut ${key}` : 'Screen', search: label.toLowerCase() }));
+  const bal = C.allBalances(S.data);
+  const parties = activeLedgers().map((l) => ({
+    kind: 'party', href: '#/party/' + l.id, ledger: l,
+    label: l.name, sub: [l.name_en, l.phone, GROUP_WORD[l.grp]].filter(Boolean).join(' · '),
+    amt: bal.get(l.id)?.balance || 0,
+    search: `${l.name} ${l.name_en || ''} ${l.phone || ''}`.toLowerCase(),
+  }));
+  return sheet({
+    title: 'Go to',
+    cls: 'goto-sheet',
+    body: `<div class="search-box big">${icon('search', 18)}<input type="search" id="gtSearch" placeholder="Customer, supplier or screen…" autocomplete="off"></div>
+      <div class="list-card gt-list" id="gtList" role="listbox"></div>
+      <p class="muted small gt-hint">↑ ↓ to move · Enter to open · Esc to close</p>`,
+    onMount: (el, close) => {
+      const input = $('#gtSearch', el);
+      let rows = [];
+      let at = 0;
+      const draw = () => {
+        const s = input.value.trim().toLowerCase();
+        const words = s.split(/\s+/).filter(Boolean);
+        const hit = (r) => words.every((w) => r.search.includes(w));
+        rows = s ? [...parties.filter(hit), ...pages.filter(hit)].slice(0, 40) : [...pages.slice(0, 8), ...parties.sort((a, b) => b.amt - a.amt).slice(0, 8)];
+        at = Math.min(at, Math.max(0, rows.length - 1));
+        $('#gtList', el).innerHTML = rows.length ? rows.map((r, i) => `<a class="p-row gt-row ${i === at ? 'active' : ''}" href="${r.href}" data-i="${i}" role="option">
+          ${r.kind === 'party' ? avatar(r.label) : `<span class="m-ic">${icon(r.ic, 20)}</span>`}
+          <span class="p-main"><b>${esc(r.label)}</b><small>${esc(r.sub)}</small></span>
+          ${r.kind === 'party' && r.amt ? `<span class="p-amt ${r.amt > 0 && r.ledger.grp === 'debtor' ? 'red' : ''}">${esc(balWords(r.ledger, r.amt))}</span>` : ''}</a>`).join('')
+          : '<div class="empty">Nothing found.</div>';
+      };
+      const move = (d) => {
+        if (!rows.length) return;
+        at = (at + d + rows.length) % rows.length;
+        $$('.gt-row', el).forEach((r, i) => r.classList.toggle('active', i === at));
+        $$('.gt-row', el)[at]?.scrollIntoView({ block: 'nearest' });
+      };
+      input.addEventListener('input', () => { at = 0; draw(); });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+        if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+        if (e.key === 'Enter' && rows[at]) { e.preventDefault(); close(); location.hash = rows[at].href; }
+      });
+      $('#gtList', el).addEventListener('click', () => close());
+      draw();
+      setTimeout(() => input.focus(), 60);
+    },
+  });
+}
+
+function shortcutsSheet() {
+  if ($('.sheet-wrap')) return;
+  const rows = [
+    ['F8', 'New sale'], ['F6', 'Receive money (jama)'], ['F9', 'Purchase'], ['F5', 'Payment'], ['F7', 'Wastage'],
+    ['Alt G  or  Ctrl K', 'Go to a customer or screen'], ['/', 'Search on this screen'],
+    ['Ctrl A  or  Alt A', 'Save the entry'], ['Enter', 'In fruit search: add the first fruit'],
+    ['0–9 . ⌫', 'Type on the number pad'], ['Esc', 'Close / go back'], ['?', 'This list'],
+  ];
+  return sheet({
+    title: 'Keyboard shortcuts',
+    body: `<div class="kb-list">${rows.map(([k, d]) => `<div class="kb-row"><span>${k.split('  or  ').map((x) => x.split(' ').map((y) => `<kbd>${esc(y)}</kbd>`).join(' ')).join(' <small>or</small> ')}</span><span>${esc(d)}</span></div>`).join('')}</div>`,
+  });
 }
 
 // ---------------------------------------------------------------------
@@ -667,31 +838,34 @@ function renderHome() {
     <b>Start with your first sale</b>
     <p>Add customers and fruits on the way. Old udhaar can be loaded from <a href="#/import">Import Customers</a>.</p>
     <button class="btn primary" data-go="/sale">New sale</button></section>` : ''}
+  <div class="dgrid home-grid"><div class="dcol">
   <section class="card chart-card">
     <div class="card-head"><div><b>Sales</b><small id="chartInfo"></small></div>
       <div class="seg sm" id="rangeSeg"><button data-range="7" class="${S.chartRange === 7 ? 'on' : ''}">7D</button><button data-range="30" class="${S.chartRange === 30 ? 'on' : ''}">30D</button></div></div>
     <div class="chart" id="salesChart" role="img" aria-label="Sales chart"></div>
     <div class="legend"><span><i class="lgd sales"></i>Sales</span><span><i class="lgd recv"></i>Received</span></div>
   </section>
-  <section class="quick">
+  <section class="card fruit-card o4">
+    <div class="card-head"><b>Fruit-wise sales</b><small>This month</small></div>
+    ${fruits.length ? fruits.map((f) => `<div class="hbar"><div class="hb-top"><span>${esc(f.item.name)} <small>${Object.entries(f.qty).map(([u, q]) => `${C.qtyStr(q)} ${u}`).join(', ')}</small></span><b>${money(f.amount)}</b></div>
+        <div class="hb-track"><i style="width:${Math.max(3, (f.amount / maxFruit) * 100).toFixed(1)}%"></i></div></div>`).join('') : '<div class="empty-sm">No sales this month yet.</div>'}
+  </section>
+  </div><div class="dcol">
+  <section class="quick o2">
     ${[['receipt', 'receive', 'Receive'], ['purchase', 'truck', 'Purchase'], ['payment', 'pay', 'Payment'], ['wastage', 'waste', 'Wastage'], ['daybook', 'book', 'Day Book']]
     .map(([r, ic, l]) => `<a class="q-act" href="#/${r}"><span class="q-ic ${r}">${icon(ic)}</span><span>${l}</span></a>`).join('')}
   </section>
-  <section class="card">
+  <section class="card o3">
     <div class="card-head"><b>Top udhaar</b><a href="#/udhaar" class="link">See all ${icon('chevron', 16)}</a></div>
     ${top.length ? top.map((r) => `<a class="p-row" href="#/party/${r.ledger.id}">${avatar(r.ledger.name)}
         <span class="p-main"><b>${esc(r.ledger.name)}</b><small class="${r.days > 30 ? 'warn' : ''}">${r.lastPaid ? 'Last jama ' + daysText(r.days) : r.lastBill ? 'No jama since ' + niceDate(r.lastBill) : 'Opening balance'}</small></span>
         <span class="p-amt red">${money(r.balance)}</span></a>`).join('') : '<div class="empty-sm">No udhaar right now.</div>'}
   </section>
-  <section class="card">
-    <div class="card-head"><b>Fruit-wise sales</b><small>This month</small></div>
-    ${fruits.length ? fruits.map((f) => `<div class="hbar"><div class="hb-top"><span>${esc(f.item.name)} <small>${Object.entries(f.qty).map(([u, q]) => `${C.qtyStr(q)} ${u}`).join(', ')}</small></span><b>${money(f.amount)}</b></div>
-        <div class="hb-track"><i style="width:${Math.max(3, (f.amount / maxFruit) * 100).toFixed(1)}%"></i></div></div>`).join('') : '<div class="empty-sm">No sales this month yet.</div>'}
-  </section>
-  <section class="card">
+  <section class="card o5">
     <div class="card-head"><b>Recent entries</b><a href="#/daybook" class="link">Day Book ${icon('chevron', 16)}</a></div>
     ${recent.length ? recent.map(entryRow).join('') : '<div class="empty-sm">Entries will show here.</div>'}
-  </section>`;
+  </section>
+  </div></div>`;
 
   const drawChart = () => {
     const el = $('#salesChart');
@@ -917,7 +1091,10 @@ function renderParty(parts) {
   const l = S.ledgersById.get(parts[1]);
   if (!l) { setTitle('Not found'); $('#main').innerHTML = '<div class="card">This customer was deleted or is not loaded yet.</div>'; return; }
   setTitle(l.name, l.name_en || '');
-  setHeaderActions([{ icon: 'edit', act: 'edit', label: 'Edit details' }], (a) => a === 'edit' && go('/ledger-form/' + l.id));
+  setHeaderActions([{ icon: 'edit', act: 'edit', label: 'Edit details' }, { icon: 'trash', act: 'remove', label: `Remove ${GROUP_WORD[l.grp]}` }], async (a) => {
+    if (a === 'edit') go('/ledger-form/' + l.id);
+    if (a === 'remove' && (await removeLedger(l))) go(l.grp === 'creditor' ? '/udhaar?grp=creditor' : l.grp === 'debtor' ? '/udhaar' : '/masters');
+  });
   const t = today();
   const monthFrom = t.slice(0, 8) + '01';
   const bal = C.ledgerBalance(S.data, l.id);
@@ -939,6 +1116,7 @@ function renderParty(parts) {
       ? [['purchase', 'truck', 'Purchase', withQuery('/purchase', { party: l.id })], ['pay', 'pay', 'Pay', withQuery('/payment', { party: l.id })], ['stmt', 'list', 'Statement', '/ledger/' + l.id]]
       : [['pay', 'pay', 'Pay', withQuery('/payment', { party: l.id })], ['stmt', 'list', 'Statement', '/ledger/' + l.id]];
   $('#main').innerHTML = `
+    <div class="dgrid pf-grid"><div class="dcol pf-left">
     <section class="profile ${l.grp}">
       <div class="pf-top">${avatar(l.name, 'lg')}<div><b>${esc(l.name)}</b><small>${esc([l.name_en, l.phone, { debtor: 'Customer', creditor: 'Supplier', expense: 'Expense' }[l.grp]].filter(Boolean).join(' · '))}</small></div></div>
       <div class="pf-bal"><label>${isD ? (bal >= 0 ? 'बाकी (udhaar)' : 'Advance') : isC ? (bal >= 0 ? 'You owe' : 'Advance given') : 'Total spent'}</label><b>${money(Math.abs(bal))}</b></div>
@@ -954,13 +1132,23 @@ function renderParty(parts) {
       <div><label>${isD ? 'Received' : 'Paid'} this month</label><b>${money(mPaid)}</b></div>
       <div><label>Last ${isD ? 'jama' : 'payment'}</label><b>${(isD ? b.lastReceipt : b.lastPayment) ? esc(niceDate(isD ? b.lastReceipt : b.lastPayment)) : '—'}</b></div>
     </section>` : ''}
+    <a class="btn ghost block o9" href="#/ledger/${l.id}">${icon('list', 18)} Full statement (Dr / Cr)</a>
+    </div><div class="dcol pf-right">
+    <div class="sec-title pf-tl-head">History</div>
     <section class="timeline">
       ${tl.days.length ? tl.days.map((d) => `<div class="tl-day"><span>${esc(niceDate(d.date, { year: true }))}</span><small>Balance ${money(d.balance)}</small></div>
         ${[...d.vouchers].reverse().map((v) => tlItem(v, l)).join('')}`).join('') : ''}
       ${Math.abs(tl.opening) >= 0.01 ? `<div class="tl-day"><span>Opening balance</span><small>${money(tl.opening)}</small></div>` : ''}
       ${!tl.days.length && Math.abs(tl.opening) < 0.01 ? '<div class="empty">No entries yet.</div>' : ''}
     </section>
-    <a class="btn ghost block" href="#/ledger/${l.id}">${icon('list', 18)} Full statement (Dr / Cr)</a>`;
+    </div></div>`;
+  $('.timeline').addEventListener('click', async (e) => {
+    const id = e.target.closest('[data-del]')?.dataset.del;
+    if (!id) return;
+    e.preventDefault();
+    const v = S.data.vouchers.find((x) => x.id === id);
+    if (v) await deleteEntry(v);
+  });
 }
 
 function tlItem(v, ledger) {
@@ -976,9 +1164,10 @@ function tlItem(v, ledger) {
     detail = C.MODE_LABEL[v.mode] + (Number(v.discount) > 0 ? ` · छूट ${money(v.discount)}` : '');
   }
   if (v.narration) detail += ` · ${v.narration}`;
-  return `<a class="tl-item ${v.vtype}" href="#/voucher/edit/${v.id}"><span class="e-ic ${v.vtype}">${icon(VT_ICON[v.vtype], 18)}</span>
+  return `<div class="tl-row"><a class="tl-item ${v.vtype}" href="#/voucher/edit/${v.id}"><span class="e-ic ${v.vtype}">${icon(VT_ICON[v.vtype], 18)}</span>
     <span class="e-main"><b>${esc(title)}${v.vtype === 'sales' || v.vtype === 'purchase' ? ' · ' + money(v.amount) : ''}</b><small>${esc(detail)}</small></span>
-    ${effect === 0 && (v.vtype === 'sales' || v.vtype === 'purchase') ? `<span class="e-amt paid">${icon('check', 14)}Paid</span>` : `<span class="e-amt ${effect < 0 ? 'in' : 'up'}">${effect > 0 ? '+' : effect < 0 ? '−' : ''}${money(Math.abs(effect))}</span>`}</a>`;
+    ${effect === 0 && (v.vtype === 'sales' || v.vtype === 'purchase') ? `<span class="e-amt paid">${icon('check', 14)}Paid</span>` : `<span class="e-amt ${effect < 0 ? 'in' : 'up'}">${effect > 0 ? '+' : effect < 0 ? '−' : ''}${money(Math.abs(effect))}</span>`}</a>
+    <button class="icon-btn sm tl-del" data-del="${v.id}" aria-label="Delete ${esc(title)}" title="Delete ${esc(title)}">${icon('trash', 17)}</button></div>`;
 }
 
 // ---------------------------------------------------------------------
@@ -1045,12 +1234,125 @@ function renderMore() {
       ${row('#/settings', 'settings', 'Settings', 'Opening cash, WhatsApp message')}
     </section>
     ${S.store?.kind === 'supabase' ? `<button class="btn ghost block danger-text" id="logoutBtn">${icon('logout', 18)} Logout${S.memberName ? ' (' + esc(S.memberName) + ')' : ''}</button>` : ''}
-    <p class="muted center small">N.S. Fruits · v2.0</p>`;
-  $('#logoutBtn')?.addEventListener('click', async () => {
-    if (await confirmBox('Logout', 'Logout from this phone?', 'Logout')) { await S.store.signOut(); location.hash = ''; location.reload(); }
-  });
+    <p class="muted center small">N.S. Fruits · v2.2</p>`;
+  $('#logoutBtn')?.addEventListener('click', logout);
 }
 
+
+// ---------------------------------------------------------------------
+// Removing things added by mistake: entries, fruits, customers
+// ---------------------------------------------------------------------
+const entryWhat = (v) => `${VT_SHORT[v.vtype]} #${v.vno ?? ''}`;
+const usesItem = (v, itemId) => (v.lines || []).some((l) => l.item_id === itemId);
+function refreshAfterRemove() { if (!S.dirty) route(); }
+
+/** Deletes one entry after a clear confirmation; offers Undo (saved again as a new entry). */
+async function deleteEntry(v, { refresh = true } = {}) {
+  if (!canWrite()) { toast('No internet — nothing can be deleted right now', { error: true }); return false; }
+  const ledger = v.ledger_id ? S.ledgersById.get(v.ledger_id) : null;
+  const what = entryWhat(v);
+  const details = [ledger?.name, v.vtype === 'wastage' ? '' : money(v.amount), niceDate(v.vdate, { year: true })].filter(Boolean).join(' · ');
+  const ok = await confirmBox(`Delete ${what}?`, `${details}. Balance${v.lines?.length ? ' and stock' : ''} will be corrected automatically.`, 'Delete', true);
+  if (!ok) return false;
+  try { await S.store.deleteVoucher(v.id); } catch (err) { toast(friendlyError(err), { error: true, ms: 6000 }); return false; }
+  S.data.vouchers = S.data.vouchers.filter((x) => x.id !== v.id);
+  setData(S.data);
+  S.dirty = false;
+  haptic(20);
+  toast(`${what} deleted`, {
+    ms: 8000,
+    action: {
+      label: 'Undo',
+      run: async () => {
+        try {
+          const back = await S.store.saveVoucher({ ...v, id: undefined, lines: (v.lines || []).map((l) => ({ item_id: l.item_id, qty: l.qty, unit: l.unit, rate: l.rate })) });
+          S.data.vouchers.push(back); setData(S.data);
+          toast(`Restored as ${entryWhat(back)}`);
+          refreshAfterRemove();
+        } catch (err) { toast(friendlyError(err), { error: true }); }
+      },
+    },
+  });
+  if (refresh) refreshAfterRemove();
+  return true;
+}
+
+/** Removes a fruit. Unused → deleted for good. Used in entries → hidden from lists (old bills stay correct), with the entries listed so they can be fixed. */
+async function removeItem(it) {
+  if (!canWrite()) { toast('No internet — nothing can be removed right now', { error: true }); return false; }
+  const used = C.sortVouchers(S.data.vouchers.filter((v) => usesItem(v, it.id))).reverse();
+  if (!used.length) {
+    if (!(await confirmBox(`Delete ${it.name}?`, `${it.name} is not used in any entry, so it will be deleted completely.`, 'Delete', true))) return false;
+    try { await S.store.deleteItem(it.id); } catch (err) { toast(friendlyError(err), { error: true, ms: 6000 }); return false; }
+    S.data.items = S.data.items.filter((x) => x.id !== it.id);
+    setData(S.data);
+    toast(`${it.name} deleted`);
+    return true;
+  }
+  const choice = await sheet({
+    title: `Remove ${it.name}`,
+    body: `<p class="lead">${esc(it.name)} is in <b>${used.length}</b> ${used.length === 1 ? 'entry' : 'entries'}, so its history is kept. You can hide it, or open an entry below to change or delete it first.</p>
+      <button class="btn danger solid block" data-c="hide">${icon('x', 18)} Hide ${esc(it.name)} from the sale screen and lists</button>
+      <div class="sec-title">Entries with ${esc(it.name)}</div>
+      <div class="card list-card rm-list">${used.slice(0, 30).map((v) => `<a class="row-link" href="#/voucher/edit/${v.id}" data-c="open">
+        <span>${vchBadge(v)}<b>${esc(S.ledgersById.get(v.ledger_id)?.name || 'Wastage')}</b><small>${esc(niceDate(v.vdate, { year: true }))}</small></span>
+        <span class="amt">${v.vtype === 'wastage' ? '' : money(v.amount)}</span></a>`).join('')}</div>
+      ${used.length > 30 ? `<p class="muted small">Showing the latest 30 of ${used.length}.</p>` : ''}
+      <button class="btn block" data-c="cancel">Cancel</button>`,
+    onMount: (el, close) => el.addEventListener('click', (e) => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) close(c); }),
+  });
+  if (choice !== 'hide') return false;
+  try {
+    const saved = await S.store.saveItem({ ...it, is_active: false });
+    S.data.items[S.data.items.findIndex((x) => x.id === it.id)] = saved;
+    setData(S.data);
+  } catch (err) { toast(friendlyError(err), { error: true }); return false; }
+  toast(`${it.name} hidden. Show it again from Fruits.`);
+  return true;
+}
+
+/** Removes a customer / supplier. Unused → deleted. With entries → hide, or delete together with all their entries. */
+async function removeLedger(l) {
+  if (!canWrite()) { toast('No internet — nothing can be removed right now', { error: true }); return false; }
+  const used = S.data.vouchers.filter((v) => v.ledger_id === l.id);
+  const word = GROUP_WORD[l.grp];
+  if (!used.length) {
+    const bal = C.ledgerBalance(S.data, l.id);
+    if (!(await confirmBox(`Delete ${l.name}?`, `This ${word} has no entries${Math.abs(bal) >= 0.01 ? ` (only an opening balance of ${money(bal)})` : ''}, so it will be deleted completely.`, 'Delete', true))) return false;
+    try { await S.store.deleteLedger(l.id); } catch (err) { toast(friendlyError(err), { error: true, ms: 6000 }); return false; }
+    S.data.ledgers = S.data.ledgers.filter((x) => x.id !== l.id);
+    setData(S.data);
+    toast(`${l.name} deleted`);
+    return true;
+  }
+  const sum = (types) => used.filter((v) => types.includes(v.vtype)).reduce((a, v) => a + Number(v.amount), 0);
+  const choice = await sheet({
+    title: `Remove ${l.name}`,
+    body: `<p class="lead">${esc(l.name)} has <b>${used.length}</b> ${used.length === 1 ? 'entry' : 'entries'}${l.grp === 'debtor' ? ` (sales ${money(sum(['sales']))}, jama ${money(sum(['receipt']))})` : ''}.</p>
+      <button class="btn block" data-c="hide">${icon('x', 18)} Hide from lists <small class="muted">— keeps the entries</small></button>
+      <button class="btn danger solid block" data-c="all">${icon('trash', 18)} Delete ${esc(l.name)} and ${used.length === 1 ? 'its entry' : `all ${used.length} entries`}</button>
+      <p class="muted small">Use “delete all” only if this ${word} was added by mistake. To remove one wrong entry, open it from the ${word}'s page and tap Delete.</p>
+      <button class="btn block" data-c="cancel">Cancel</button>`,
+    onMount: (el, close) => el.addEventListener('click', (e) => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) close(c); }),
+  });
+  if (choice === 'hide') {
+    try {
+      const saved = await S.store.saveLedger({ ...l, is_active: false });
+      S.data.ledgers[S.data.ledgers.findIndex((x) => x.id === l.id)] = saved;
+      setData(S.data);
+    } catch (err) { toast(friendlyError(err), { error: true }); return false; }
+    toast(`${l.name} hidden. Show again from Customers & suppliers.`);
+    return true;
+  }
+  if (choice !== 'all') return false;
+  if (!(await confirmBox('This cannot be undone', `Delete ${l.name} and ${used.length} ${used.length === 1 ? 'entry' : 'entries'} for good? Stock and reports will change.`, `Delete all ${used.length + 1}`, true))) return false;
+  try { await S.store.deleteLedgerWithEntries(l.id); } catch (err) { toast(friendlyError(err), { error: true, ms: 6000 }); return false; }
+  S.data.vouchers = S.data.vouchers.filter((v) => v.ledger_id !== l.id);
+  S.data.ledgers = S.data.ledgers.filter((x) => x.id !== l.id);
+  setData(S.data);
+  toast(`${l.name} and ${used.length} ${used.length === 1 ? 'entry' : 'entries'} deleted`);
+  return true;
+}
 
 // ---------------------------------------------------------------------
 // Pickers & quick creation (used by the sale and money screens)
@@ -1265,29 +1567,33 @@ function renderPOS(kind, parts, q) {
   const base = isEdit ? { ...S.data, vouchers: S.data.vouchers.filter((v) => v.id !== f.id) } : S.data;
   setTitle(isEdit ? `${T.edit} #${f.vno}` : T.title);
   if (isEdit) {
-    setHeaderActions([{ icon: 'trash', act: 'delete', label: 'Delete' }], async () => {
-      if (!(await confirmBox('Delete entry', `Delete ${VT_SHORT[kind]} #${f.vno}? This cannot be undone.`, 'Delete', true))) return;
-      try { await S.store.deleteVoucher(f.id); S.data.vouchers = S.data.vouchers.filter((v) => v.id !== f.id); setData(S.data); S.dirty = false; toast('Entry deleted'); goBack(); }
-      catch (err) { toast(friendlyError(err), { error: true }); }
+    setHeaderActions([{ icon: 'trash', act: 'delete', label: 'Delete this entry' }], async () => {
+      if (await deleteEntry(existing, { refresh: false })) goBack();
     });
   }
   const total = () => C.linesTotal(f.lines.filter((l) => Number(l.qty) > 0));
 
   $('#main').className = 'pos-page';
   $('#main').innerHTML = `
+    <div class="dgrid pos-grid"><div class="dcol pos-left">
     ${kind !== 'wastage' ? '<section class="card party-box" id="partyBox"></section>' : ''}
     <div class="meta-row">${dateChipHtml(f.vdate)}<button class="chip" id="noteBtn">${icon('note', 16)}<span>${f.narration ? 'Note ✓' : 'Add note'}</span></button></div>
     <div id="noteWrap" ${f.narration ? '' : 'hidden'}><textarea id="vNarr" rows="2" placeholder="Note (optional)">${esc(f.narration || '')}</textarea></div>
     <section class="sec">
-      <div class="sec-head"><b>${T.fruits}</b><div class="mini-search">${icon('search', 16)}<input id="tileSearch" type="search" placeholder="Search" aria-label="Search fruits"></div></div>
+      <div class="sec-head"><b>${T.fruits}</b><button class="chip sm-chip" id="tileEdit" title="Remove a fruit added by mistake">${icon('edit', 15)}<span>Edit</span></button><div class="mini-search">${icon('search', 16)}<input id="tileSearch" type="search" placeholder="Search" aria-label="Search fruits"></div></div>
       <div class="tiles" id="tiles"></div>
     </section>
+    </div><div class="dcol pos-right">
+    <div class="cart-empty" id="cartEmpty">${icon('plus', 26)}<b>Cart is empty</b><small>Click a fruit on the left to add it${kind === 'wastage' ? '' : '. Quantity and rate can be typed.'}</small></div>
     <section class="sec" id="cartSec"><div class="sec-head"><b>Cart</b><small id="cartCount"></small></div><div id="cart"></div></section>
     ${kind !== 'wastage' ? '<section class="card pay" id="paySec"></section>' : ''}
     ${kind === 'sales' ? `<section class="card preview" id="previewSec">
       <div class="card-head"><b>${icon('eye', 18)} Live bill preview</b><button class="chip" id="pvToggle">Hide</button></div>
       <div id="pvBody"><div class="pv-wrap"><canvas id="pvCanvas"></canvas><div class="pv-empty" id="pvEmpty">Choose a customer and add fruits to see the bill.</div></div></div></section>` : ''}
-    <div class="form-errors" id="vErrors" hidden></div>`;
+    <div class="form-errors" id="vErrors" hidden></div>
+    ${isEdit ? `<button class="btn danger block del-entry" id="delEntry">${icon('trash', 18)} Delete this entry</button>` : ''}
+    </div></div>`;
+  $('#delEntry')?.addEventListener('click', async () => { if (await deleteEntry(existing, { refresh: false })) goBack(); });
 
   setBarHtml(`<div class="bar-total"><small id="barCount">No items</small><b id="barTotal">${kind === 'wastage' ? '' : '₹0'}</b></div>
     <button class="ab primary" data-act="save" ${canWrite() ? '' : 'disabled'}>${icon('check', 20)} ${isEdit ? 'Update' : 'Save'}</button>`);
@@ -1321,23 +1627,46 @@ function renderPOS(kind, parts, q) {
     const items = C.frequentItems(S.data, kind === 'wastage' ? 'sales' : kind).filter((i) => !s || `${i.name} ${i.name_en || ''}`.toLowerCase().includes(s));
     const inCart = new Map();
     f.lines.forEach((l) => inCart.set(l.item_id, (inCart.get(l.item_id) || 0) + Number(l.qty)));
-    $('#tiles').innerHTML = items.map((i) => {
+    $('#tiles').classList.toggle('editing', tileEdit);
+    $('#tileEdit').classList.toggle('on', tileEdit);
+    $('#tileEdit span').textContent = tileEdit ? 'Done' : 'Edit';
+    $('#tiles').innerHTML = (tileEdit ? '<div class="tile-note">Tap ✕ on a fruit to remove it. Tap Done when finished.</div>' : '') + items.map((i) => {
       const n = inCart.get(i.id);
       const st = stockText(i);
-      return `<button class="tile ${n ? 'in' : ''}" data-id="${i.id}"><span class="t-name">${esc(i.name)}</span><span class="t-en">${esc(i.name_en || i.default_unit)}</span>
+      return `<button class="tile ${n ? 'in' : ''}" data-id="${i.id}">${tileEdit ? `<span class="t-rm" data-rm="${i.id}" role="button" aria-label="Remove ${esc(i.name)}">${icon('x', 15)}</span>` : ''}<span class="t-name">${esc(i.name)}</span><span class="t-en">${esc(i.name_en || i.default_unit)}</span>
         <span class="t-stock ${st.startsWith('-') ? 'neg' : ''}">${esc(st)}</span>${n ? `<span class="t-badge">${C.qtyStr(n)}</span>` : ''}</button>`;
-    }).join('') + `<button class="tile add" id="tileNew">${icon('plus', 22)}<span class="t-name">${s ? 'Add “' + esc($('#tileSearch').value.trim()) + '”' : 'New fruit'}</span></button>`;
+    }).join('') + (tileEdit ? '' : `<button class="tile add" id="tileNew">${icon('plus', 22)}<span class="t-name">${s ? 'Add “' + esc($('#tileSearch').value.trim()) + '”' : 'New fruit'}</span></button>`);
   };
+  let tileEdit = false;
+  $('#tileEdit').addEventListener('click', () => { tileEdit = !tileEdit; drawTiles(); });
+  const removeTile = async (id) => {
+    const it = S.itemsById.get(id);
+    if (!it || !(await removeItem(it))) return;
+    if (f.lines.some((l) => l.item_id === id)) { f.lines = f.lines.filter((l) => l.item_id !== id); S.dirty = true; drawCart(); drawPay(); preview(); }
+    computeStock(); drawTiles();
+  };
+  // Right-click (desktop) or long-press (phone) on a fruit also offers removal.
+  $('#tiles').addEventListener('contextmenu', (e) => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) { e.preventDefault(); removeTile(id); } });
   $('#tiles').addEventListener('click', async (e) => {
     if (e.target.closest('#tileNew')) {
       const id = await createItemSheet($('#tileSearch').value.trim());
       if (id) { $('#tileSearch').value = ''; computeStock(); addItem(id); }
       return;
     }
+    const rm = e.target.closest('[data-rm]')?.dataset.rm;
+    if (rm) { removeTile(rm); return; }
     const id = e.target.closest('[data-id]')?.dataset.id;
+    if (id && tileEdit) { removeTile(id); return; }
     if (id) { addItem(id); const tEl = e.target.closest('.tile'); tEl.classList.remove('bump'); void tEl.offsetWidth; tEl.classList.add('bump'); }
   });
   $('#tileSearch').addEventListener('input', drawTiles);
+  $('#tileSearch').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const first = $('#tiles .tile[data-id]');
+    if (first) { addItem(first.dataset.id); e.target.value = ''; drawTiles(); }
+    else $('#tileNew')?.click();
+  });
 
   const lastRateFor = (itemId, unit) => (kind === 'wastage' ? 0 : (f.ledger_id ? C.lastRate(S.data, itemId, unit, kind, f.ledger_id) : null) ?? C.lastRate(S.data, itemId, unit, kind));
   async function addItem(id) {
@@ -1367,6 +1696,7 @@ function renderPOS(kind, parts, q) {
   function drawCart(flashIndex = null) {
     const cart = $('#cart');
     $('#cartSec').hidden = !f.lines.length;
+    $('#cartEmpty').hidden = !!f.lines.length;
     $('#cartCount').textContent = f.lines.length ? `${f.lines.length} ${f.lines.length === 1 ? 'fruit' : 'fruits'}` : '';
     cart.innerHTML = f.lines.map((l, i) => {
       const it = S.itemsById.get(l.item_id);
@@ -1543,9 +1873,18 @@ async function savedSheet(saved, isEdit) {
         ${canBill ? `<button class="btn wa block" data-c="share">${icon('wa', 20)} Share bill on WhatsApp</button>` : ''}
         ${isEdit ? '' : `<button class="btn primary block" data-c="new">${icon('plus', 20)} New ${VT_SHORT[saved.vtype].toLowerCase()}</button>`}
         <button class="btn block" data-c="done">Done</button>
+        <button class="btn ghost block danger-text" data-c="undo">${icon('trash', 18)} ${isEdit ? 'Delete this entry' : 'Mistake? Undo this entry'}</button>
       </div>`,
     onMount: (el, close) => { el.addEventListener('click', (e) => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) close(c); }); },
   });
+  if (choice === 'undo') {
+    if (await deleteEntry(saved, { refresh: false })) {
+      if (isEdit) goBack();
+      else if (parseHash().parts[0] === kindRoute.slice(1)) route(); else go(kindRoute);
+    } else if (!isEdit) go(ledger ? '/party/' + ledger.id : '/home');
+    else goBack();
+    return;
+  }
   if (choice === 'share' && ledger) {
     const t = today();
     const to = saved.vdate > t ? saved.vdate : t;
@@ -1578,14 +1917,13 @@ function renderMoney(kind, parts, q) {
   const base = isEdit ? { ...S.data, vouchers: S.data.vouchers.filter((v) => v.id !== f.id) } : S.data;
   setTitle(isEdit ? `${T.edit} #${f.vno}` : T.title);
   if (isEdit) {
-    setHeaderActions([{ icon: 'trash', act: 'delete', label: 'Delete' }], async () => {
-      if (!(await confirmBox('Delete entry', `Delete ${VT_SHORT[kind]} #${f.vno}? This cannot be undone.`, 'Delete', true))) return;
-      try { await S.store.deleteVoucher(f.id); S.data.vouchers = S.data.vouchers.filter((v) => v.id !== f.id); setData(S.data); S.dirty = false; toast('Entry deleted'); goBack(); }
-      catch (err) { toast(friendlyError(err), { error: true }); }
+    setHeaderActions([{ icon: 'trash', act: 'delete', label: 'Delete this entry' }], async () => {
+      if (await deleteEntry(existing, { refresh: false })) goBack();
     });
   }
   $('#main').className = 'money-page';
   $('#main').innerHTML = `
+    <div class="dgrid money-grid"><div class="dcol">
     <section class="card party-box" id="partyBox"></section>
     <section class="card amount-card">
       <label>${T.label}</label>
@@ -1596,8 +1934,12 @@ function renderMoney(kind, parts, q) {
       <div id="noteWrap" ${f.narration ? '' : 'hidden'}><textarea id="vNarr" rows="2" placeholder="Note (optional)">${esc(f.narration || '')}</textarea></div>
       <div class="after-line" id="afterLine"></div>
     </section>
+    </div><div class="dcol">
     <section class="kp-inline" id="kpInline"></section>
-    <div class="form-errors" id="vErrors" hidden></div>`;
+    <div class="form-errors" id="vErrors" hidden></div>
+    ${isEdit ? `<button class="btn danger block del-entry" id="delEntry">${icon('trash', 18)} Delete this ${VT_SHORT[kind].toLowerCase()} entry</button>` : ''}
+    </div></div>`;
+  $('#delEntry')?.addEventListener('click', async () => { if (await deleteEntry(existing, { refresh: false })) goBack(); });
   setBarHtml(`<div class="bar-total"><small>${kind === 'receipt' ? 'Receiving' : 'Paying'}</small><b id="barTotal">₹0</b></div>
     <button class="ab primary" data-act="save" ${canWrite() ? '' : 'disabled'}>${icon('check', 20)} ${isEdit ? 'Update' : 'Save'}</button>`);
   bindBar((a) => a === 'save' && save());
@@ -1700,7 +2042,7 @@ function renderMasters(parts, q) {
       body += `<div class="grp-head">${C.GROUP_LABEL[grp]} <small>${list.length}</small>
         <a class="btn small" href="#${withQuery('/ledger-form/new', { grp })}">+ Create</a></div>`;
       body += list.length ? list.map((l) => `<a class="row-link ${l.is_active === false ? 'inactive' : ''}" href="#/ledger-form/${l.id}">
-          <span><b>${esc(l.name)}</b><small>${esc(l.name_en || '')}${l.phone ? ' · ' + esc(l.phone) : ''}${l.is_active === false ? ' · inactive' : ''}</small></span>
+          <span><b>${esc(l.name)}</b><small>${esc(l.name_en || '')}${l.phone ? ' · ' + esc(l.phone) : ''}${l.is_active === false ? ' · hidden' : ''}</small></span>
           <span class="amt">${grp === 'expense' ? money(bal.get(l.id)?.balance || 0) : balText(l, bal.get(l.id)?.balance || 0)}</span></a>`).join('')
         : '<div class="empty">None yet</div>';
     }
@@ -1711,7 +2053,7 @@ function renderMasters(parts, q) {
     body += list.length ? list.map((i) => {
       const s = st.rows.find((r) => r.item.id === i.id);
       const qty = (s?.units || []).filter((u) => u.closingQty).map((u) => `${C.qtyStr(u.closingQty)} ${u.unit}`).join(', ') || '0';
-      return `<a class="row-link ${i.is_active === false ? 'inactive' : ''}" href="#/item-form/${i.id}"><span><b>${esc(i.name)}</b><small>${esc(i.name_en || '')} · default ${i.default_unit}</small></span><span class="amt">${esc(qty)}</span></a>`;
+      return `<a class="row-link ${i.is_active === false ? 'inactive' : ''}" href="#/item-form/${i.id}"><span><b>${esc(i.name)}</b><small>${esc(i.name_en || '')} · default ${i.default_unit}${i.is_active === false ? ' · hidden' : ''}</small></span><span class="amt">${esc(qty)}</span></a>`;
     }).join('') : '<div class="empty">None yet</div>';
   }
   $('#main').innerHTML = `<div class="tabs">
@@ -1748,7 +2090,7 @@ function renderLedgerForm(id, q) {
   setTitle(`Ledger ${isNew ? 'Creation' : 'Alteration'}`);
   const usedCount = isNew ? 0 : S.data.vouchers.filter((v) => v.ledger_id === l.id).length;
   $('#main').innerHTML = `<form class="card form" id="lForm" novalidate>${ledgerFieldsHtml(l)}
-    ${isNew ? '' : `<label class="check"><input type="checkbox" id="lActive" ${l.is_active !== false ? 'checked' : ''}> Active (untick to hide from lists)</label>
+    ${isNew ? '' : `<label class="check"><input type="checkbox" id="lActive" ${l.is_active !== false ? 'checked' : ''}> Show in lists (untick to hide)</label>
     <p class="muted">${usedCount} vouchers use this ledger. <a href="#/ledger/${l.id}">Open statement →</a></p>`}
   </form>`;
   const grpSel = $('#lGrp');
@@ -1760,7 +2102,7 @@ function renderLedgerForm(id, q) {
   $('#lForm').addEventListener('input', () => { S.dirty = true; });
   const ha = hindiAssist(document, '#lName', '#lNameEn', { fruit: false });
   const acts = [{ act: 'cancel', html: 'Cancel' }];
-  if (!isNew) acts.push({ act: 'delete', html: 'Delete', cls: 'danger' });
+  if (!isNew) acts.push({ act: 'delete', html: `${icon('trash', 18)} Remove`, cls: 'danger' });
   acts.push({ act: 'accept', html: 'Accept', cls: 'primary', disabled: !canWrite() });
   setActions(acts);
   bindBar(async (act) => {
@@ -1777,11 +2119,7 @@ function renderLedgerForm(id, q) {
         goBack();
       } catch (e) { toast(friendlyError(e), { error: true }); }
     }
-    if (act === 'delete') {
-      if (!(await confirmBox('Delete ledger', `Delete "${l.name}"?`, 'Delete', true))) return;
-      try { await S.store.deleteLedger(l.id); S.data.ledgers = S.data.ledgers.filter((x) => x.id !== l.id); setData(S.data); S.dirty = false; toast('Ledger deleted'); goBack(); }
-      catch (e) { toast(friendlyError(e), { error: true, ms: 6000 }); }
-    }
+    if (act === 'delete' && (await removeLedger(l))) { S.dirty = false; go('/masters'); }
   });
 }
 
@@ -1816,11 +2154,11 @@ function renderItemForm(id) {
   if (!it) { $('#main').innerHTML = '<div class="card">Item not found.</div>'; return; }
   setTitle(`Stock Item ${isNew ? 'Creation' : 'Alteration'}`);
   $('#main').innerHTML = `<form class="card form" id="iForm" novalidate>${itemFieldsHtml(it)}
-    ${isNew ? '' : `<label class="check"><input type="checkbox" id="iActive" ${it.is_active !== false ? 'checked' : ''}> Active</label>`}</form>`;
+    ${isNew ? '' : `<label class="check"><input type="checkbox" id="iActive" ${it.is_active !== false ? 'checked' : ''}> Show on the sale screen and lists (untick to hide)</label>`}</form>`;
   $('#iForm').addEventListener('input', () => { S.dirty = true; });
   const ha = hindiAssist(document, '#iName', '#iNameEn', { fruit: true });
   const acts = [{ act: 'cancel', html: 'Cancel' }];
-  if (!isNew) acts.push({ act: 'delete', html: 'Delete', cls: 'danger' });
+  if (!isNew) acts.push({ act: 'delete', html: `${icon('trash', 18)} Remove`, cls: 'danger' });
   acts.push({ act: 'accept', html: 'Accept', cls: 'primary', disabled: !canWrite() });
   setActions(acts);
   bindBar(async (act) => {
@@ -1837,11 +2175,7 @@ function renderItemForm(id) {
         goBack();
       } catch (e) { toast(friendlyError(e), { error: true }); }
     }
-    if (act === 'delete') {
-      if (!(await confirmBox('Delete item', `Delete "${it.name}"?`, 'Delete', true))) return;
-      try { await S.store.deleteItem(it.id); S.data.items = S.data.items.filter((x) => x.id !== it.id); setData(S.data); S.dirty = false; toast('Item deleted'); goBack(); }
-      catch (e) { toast(friendlyError(e), { error: true, ms: 6000 }); }
-    }
+    if (act === 'delete' && (await removeItem(it))) { S.dirty = false; go('/masters?tab=items'); }
   });
 }
 
@@ -1939,6 +2273,7 @@ function renderBill(parts, q) {
   const hasJama = m.jama > 0 || m.chhoot > 0;
   const showJama = hasJama && q.jama !== '0';
   $('#main').innerHTML = `
+    <div class="dgrid bill-grid"><div class="dcol">
     <div class="card form bill-opts">
       <div class="period"><label>Goods from <input type="date" id="pFrom" value="${from}"></label><label>To <input type="date" id="pTo" value="${to}"></label>
       <div class="chips">
@@ -1954,7 +2289,9 @@ function renderBill(parts, q) {
         ${showJama ? `${m.jama ? `<span>जमा <b>${C.inr(m.jama)}</b></span>` : ''}${m.chhoot ? `<span>छूट <b>${C.inr(m.chhoot)}</b></span>` : ''}<span>बाकी <b>${C.inr(m.baki)}</b></span>` : ''}
       </div>
     </div>
-    <div class="bill-wrap"><canvas id="billCanvas" aria-label="Memo bill preview"></canvas><div class="bill-loading">Drawing bill…</div></div>`;
+    </div><div class="dcol">
+    <div class="bill-wrap"><canvas id="billCanvas" aria-label="Memo bill preview"></canvas><div class="bill-loading">Drawing bill…</div></div>
+    </div></div>`;
   const nav = (f, tt, j = q.jama) => go(withQuery('/bill/' + id, { from: f, to: tt, jama: j }));
   $('#pFrom').onchange = () => nav($('#pFrom').value, $('#pTo').value);
   $('#pTo').onchange = () => nav($('#pFrom').value, $('#pTo').value);

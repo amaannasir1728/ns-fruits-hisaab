@@ -94,3 +94,24 @@ t('bad input is rejected and nothing is half-saved', async () => {
 t('ledger with vouchers cannot be deleted', async () => {
   await assert.rejects(as(U, () => q('delete from ledgers where id = $1', [cust.id])), /foreign key/);
 });
+
+test('a customer added by mistake can be removed with all their entries; a used fruit is protected', { skip: !PGlite }, async () => {
+  const [oops] = await as(U, () => q(`insert into ledgers (name, grp) values ('गलती','debtor') returning *`));
+  const s1 = await save({ vtype: 'sales', vdate: '2026-12-11', ledger_id: oops.id, settled: 0, mode: 'credit', items: [{ item_id: seb.id, qty: 1, unit: 'peti', rate: 1700 }] });
+  await save({ vtype: 'receipt', vdate: '2026-12-11', ledger_id: oops.id, amount: 500, mode: 'cash', items: [] });
+  // Same two statements the app runs (deleteLedgerWithEntries), as the logged-in member.
+  await as(U, async () => {
+    await assert.rejects(q('delete from ledgers where id = $1', [oops.id]), /foreign key/i, 'ledger with entries must not vanish alone');
+    await q('delete from vouchers where ledger_id = $1', [oops.id]);
+    await q('delete from ledgers where id = $1', [oops.id]);
+  });
+  assert.equal((await q('select count(*)::int n from vouchers where ledger_id = $1', [oops.id]))[0].n, 0);
+  assert.equal((await q('select count(*)::int n from voucher_items where voucher_id = $1', [s1.id]))[0].n, 0, 'fruit lines removed with the sale');
+  assert.equal((await q('select count(*)::int n from ledgers where id = $1', [oops.id]))[0].n, 0);
+  // A fruit still used in other bills cannot be hard-deleted (the app hides it instead).
+  await assert.rejects(as(U, () => q('delete from stock_items where id = $1', [seb.id])), /foreign key/i);
+  // Someone outside the business cannot delete anything.
+  const before = (await q('select count(*)::int n from vouchers'))[0].n;
+  await as(OUT, () => q('delete from vouchers'));
+  assert.equal((await q('select count(*)::int n from vouchers'))[0].n, before);
+});

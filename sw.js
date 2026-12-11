@@ -1,6 +1,6 @@
 // Service worker: makes the app installable and lets it open without internet.
 // Data always comes from Supabase (never cached here); the app keeps its own read-only copy.
-const VERSION = 'nsf-v2.1.0';
+const VERSION = 'nsf-v2.2.0';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/calc.js', './js/store.js', './js/bill.js', './js/hindi.js', './js/config.js',
