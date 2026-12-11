@@ -33,8 +33,7 @@ before(async () => {
   const schema = fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
   await db.exec(schema);
   await db.exec(schema); // must be safe to re-run
-  await db.exec(`grant all on all tables in schema public to authenticated;
-    insert into auth.users values ('${U}','a@x.com'),('${OUT}','b@x.com');
+  await db.exec(`insert into auth.users values ('${U}','a@x.com'),('${OUT}','b@x.com');
     insert into public.members values ('${U}','Amaan');`);
   [cust] = await as(U, () => q(`insert into ledgers (name, grp, opening_balance) values ('शादाब','debtor',4500) returning *`));
   [sup] = await as(U, () => q(`insert into ledgers (name, grp) values ('नासिक फार्म','creditor') returning *`));

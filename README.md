@@ -83,12 +83,12 @@ Only people in `members` can read or write anything — even someone with the ap
 
 1. Create a GitHub repository (for example `ns-fruits-hisaab`) and push this folder to it.
    GitHub Pages is free for public repositories; the code is public but **the data is not** (it stays in Supabase behind the logins).
-2. Supabase → **Project Settings → API**: copy the **Project URL** and the **anon public** key.
+2. Supabase → **Project Settings → API**: copy the **Project URL** and the **Publishable key** (`sb_publishable_…`).
 3. GitHub repo → **Settings → Secrets and variables → Actions → Variables**: add `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
 4. GitHub repo → **Settings → Pages → Source: GitHub Actions**.
 5. Push to `main`. The **CI & Deploy** workflow runs the tests, then publishes. Your link: `https://<username>.github.io/ns-fruits-hisaab/`.
 
-**Option B — no GitHub:** put the URL and key into `js/config.js`, then drag the folder onto **app.netlify.com/drop** (free).
+**Option B — no GitHub:** put the URL and Publishable key into `js/config.js`, then drag the folder onto **app.netlify.com/drop** (free).
 Or leave `config.js` empty and type the URL and key on the phone the first time.
 
 ### 5. Install on the phones

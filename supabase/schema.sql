@@ -287,6 +287,16 @@ begin
   end loop;
 end $$;
 
+-- Table access for logged-in users (rows are still filtered by the policies above).
+-- Needed on projects created with "Grant API access to new tables automatically" turned off.
+grant usage on schema public to authenticated;
+grant select on public.members to authenticated;
+grant select, insert, update, delete on public.settings, public.ledgers, public.stock_items,
+  public.vouchers, public.voucher_items to authenticated;
+revoke all on public.members, public.settings, public.ledgers, public.stock_items,
+  public.vouchers, public.voucher_items from anon;
+grant execute on function public.is_member() to authenticated;
+
 revoke all on function public.save_voucher(jsonb) from public, anon;
 grant execute on function public.save_voucher(jsonb) to authenticated;
 
