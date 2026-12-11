@@ -1,0 +1,6 @@
+node_modules/
+backup/
+_site/
+.env
+*.json.enc
+.DS_Store

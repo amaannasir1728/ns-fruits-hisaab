@@ -1,0 +1,44 @@
+# Nightly encrypted backup (11 PM India time).
+# It also keeps the free Supabase project active, so it is never paused for inactivity.
+# Repository → Settings → Secrets and variables → Actions:
+#   Variables: SUPABASE_URL
+#   Secrets:   SUPABASE_SERVICE_ROLE_KEY, BACKUP_PASSWORD
+# Download: Actions → Nightly backup → latest run → Artifacts (kept 90 days).
+# Decrypt on any PC:  openssl enc -d -aes-256-cbc -pbkdf2 -in FILE.json.enc -out FILE.json
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: '30 17 * * *'   # 17:30 UTC = 11:00 PM IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Export database
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/backup.mjs
+      - name: Encrypt (customer data must never be readable in a public repo)
+        env:
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+        run: |
+          test -n "$BACKUP_PASSWORD" || { echo "Set the BACKUP_PASSWORD secret"; exit 1; }
+          for f in backup/*.json; do
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSWORD -in "$f" -out "$f.enc"
+            rm "$f"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ns-fruits-backup-${{ github.run_number }}
+          path: backup/*.enc
+          retention-days: 90

@@ -1,0 +1,69 @@
+# Test every push; deploy to GitHub Pages when main changes.
+# Repository → Settings → Secrets and variables → Actions → Variables:
+#   SUPABASE_URL, SUPABASE_ANON_KEY   (injected into js/config.js at deploy time)
+# Repository → Settings → Pages → Source: "GitHub Actions"
+name: CI & Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Syntax check
+        run: for f in js/*.js sw.js scripts/*.mjs; do node --check "$f"; done
+      - name: Unit + database tests
+        run: npm test
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inject Supabase settings
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            sed -i "s|SUPABASE_URL: ''|SUPABASE_URL: '${SUPABASE_URL}'|; s|SUPABASE_ANON_KEY: ''|SUPABASE_ANON_KEY: '${SUPABASE_ANON_KEY}'|" js/config.js
+            echo "Supabase settings injected"
+          else
+            echo "No Supabase variables set: the app will ask for them on first open"
+          fi
+          # New cache name on every deploy so phones pick up the update.
+          sed -i "s|const VERSION = 'nsf-v[^']*'|const VERSION = 'nsf-${GITHUB_SHA::8}'|" sw.js
+      - name: Collect site files
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js css js icons _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
